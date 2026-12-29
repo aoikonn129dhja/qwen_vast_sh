@@ -25,7 +25,8 @@ df -h "$WORKSPACE"
   --file "https://huggingface.co/Comfy-Org/frame_interpolation/resolve/$RIFE_REVISION/frame_interpolation/$RIFE_FILE" \
     "$SHARED_COMFY_DIR/models/frame_interpolation/$RIFE_FILE" "$RIFE_SHA256"
 runtime_clone_comfy "$MODEL_DIR/runtime.json"
-"$UV" pip install --python "$PYTHON" -r "$COMFY_DIR/requirements.txt"
+TORCH_CONSTRAINTS="$(runtime_torch_constraints)"
+runtime_uv_install_requirements "$UV" "$PYTHON" "$COMFY_DIR/requirements.txt" "" "$TORCH_CONSTRAINTS"
 
 
 fetch_asset() {

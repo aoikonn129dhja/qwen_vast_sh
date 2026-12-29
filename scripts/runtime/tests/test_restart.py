@@ -73,6 +73,42 @@ HTTPServer(('127.0.0.1', int(sys.argv[sys.argv.index('--port') + 1])), Handler).
                 time.sleep(0.05)
         self.fail('fixture did not start')
 
+    def stop_idle(self):
+        script = 'source "$1"; PYTHON="$2" COMFY_DIR="$3" RUNTIME_PID_FILE="$4"; runtime_stop_idle "$5"'
+        return subprocess.run(['bash', '-c', script, '_', str(ROOT / 'scripts/runtime/bootstrap.sh'), sys.executable,
+                               str(self.comfy), str(self.pid_file), str(self.port)],
+                              capture_output=True, text=True, timeout=45)
+
+    def test_setup_stops_only_an_idle_backend(self):
+        (self.comfy / 'busy').touch()
+        result = self.stop_idle()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('queued or running work', result.stderr)
+        self.assertIsNone(self.process.poll())
+        (self.comfy / 'busy').unlink()
+        result = self.stop_idle()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNotNone(self.process.wait(timeout=5))
+        self.assertEqual(self.stop_idle().returncode, 0)
+
+    def test_old_process_gets_shared_models_directory(self):
+        self.stop_backends()
+        shared = self.root / 'shared'
+        (shared / 'models').mkdir(parents=True)
+        (shared / 'user').mkdir()
+        python = str(self.root / 'environments/sample/bin/python')
+        self.process = subprocess.Popen(
+            [python, 'main.py', '--port', str(self.port), '--user-directory', str(shared / 'user')],
+            cwd=self.comfy, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.pid_file.write_text(str(self.process.pid))
+        self.wait_ready()
+        for _ in range(2):
+            result = self.restart()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            command = Path(f'/proc/{self.pid_file.read_text().strip()}/cmdline').read_text().split('\0')
+            self.assertEqual(command.count('--models-directory'), 1)
+            self.assertEqual(command[command.index('--models-directory') + 1], str(shared / 'models'))
+
     def restart(self):
         return subprocess.run(['bash', str(ROOT / 'scripts/restart_comfyui.sh')],
                               env=dict(os.environ, RUNTIME_ROOT=str(self.root)),

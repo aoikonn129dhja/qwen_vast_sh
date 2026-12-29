@@ -50,6 +50,16 @@ runtime_uv_install_requirements uv_mock /fake/python requirements.txt cu126 cons
 [ "$(cat "$CASE_DIR/uv-args")" = $'pip\ninstall\n--python\n/fake/python\n--torch-backend\ncu126\n--constraint\nconstraints.txt\n-r\nrequirements.txt' ]
 printf 'Non-destructive shared data path test passed\n'
 
+# A new environment is pinned; an installed PyTorch keeps its own version.
+constraints="$(runtime_torch_constraints)"
+"$PYTHON" -c 'import torch' 2>/dev/null || grep -Fxq 'torch==2.16.0' "$constraints"
+mkdir -p "$CASE_DIR/site/torch-2.14.1.dist-info"
+printf 'Metadata-Version: 2.1\nName: torch\nVersion: 2.14.1+cu126\n' > "$CASE_DIR/site/torch-2.14.1.dist-info/METADATA"
+constraints="$(PYTHONPATH="$CASE_DIR/site" runtime_torch_constraints)"
+grep -Fxq 'torch==2.14.1+cu126' "$constraints"
+grep -q '^torchvision==' "$constraints"
+printf 'PyTorch constraint test passed\n'
+
 # Verify both supported implementations without contacting an external service.
 runtime_clone_node() {
     printf '%s\n' "$1" "$2" "$3" > "$CASE_DIR/node-args"

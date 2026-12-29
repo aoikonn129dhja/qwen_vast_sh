@@ -80,7 +80,8 @@ install_uv
 
 log "[2/5] ComfyUIと依存を準備"
 runtime_clone_comfy "$MODEL_DIR/runtime.json"
-"$UV" pip install --python "$PYTHON" -r "$COMFY_DIR/requirements.txt"
+TORCH_CONSTRAINTS="$(runtime_torch_constraints)"
+runtime_uv_install_requirements "$UV" "$PYTHON" "$COMFY_DIR/requirements.txt" "" "$TORCH_CONSTRAINTS"
 
 log "[3/5] CCTech GGUF Loaderと依存を準備"
 CUSTOM_NODES_DIR="$COMFY_DIR/custom_nodes"
@@ -88,7 +89,7 @@ GGUF_LOADER_DIR="$CUSTOM_NODES_DIR/ComfyUI-GGUF-Loader"
 mkdir -p "$CUSTOM_NODES_DIR"
 runtime_clone_node "$GGUF_LOADER_REPO" "d8b3e2509603cafa1e470298599acd6bd980fe06" "$GGUF_LOADER_DIR"
 if [ -f "$GGUF_LOADER_DIR/requirements.txt" ]; then
-    "$UV" pip install --python "$PYTHON" -r "$GGUF_LOADER_DIR/requirements.txt"
+    runtime_uv_install_requirements "$UV" "$PYTHON" "$GGUF_LOADER_DIR/requirements.txt" "" "$TORCH_CONSTRAINTS"
 fi
 "$UV" pip install --python "$PYTHON" opencv-python-headless
 

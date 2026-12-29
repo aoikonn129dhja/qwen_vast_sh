@@ -18,7 +18,43 @@ class NetworkPreflightTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "model.safetensors"
         self.expected = hashlib.sha256(b"model").hexdigest()
+        space = mock.patch.object(network_preflight, "enough_space", return_value=True)
+        self.space = space.start()
+        self.addCleanup(mock.patch.stopall)
         self.files = [("https://huggingface.co/example/model", self.path, self.expected)]
+
+    def check_space(self, free_gb, missing_gb, torch_installed=True, partial=0):
+        mock.patch.stopall()
+        gb = network_preflight.GB
+        if partial:
+            self.path.with_name(self.path.name + ".part").write_bytes(b"x" * partial)
+        missing = [("https://huggingface.co/example/model", self.path)] if missing_gb else []
+        with mock.patch.object(network_preflight, "remote_size", return_value=missing_gb * gb), \
+                mock.patch.object(network_preflight.importlib.util, "find_spec",
+                                  return_value=object() if torch_installed else None), \
+                mock.patch.dict(network_preflight.os.environ, {"WORKSPACE": self.temp.name}), \
+                mock.patch.object(network_preflight.shutil, "disk_usage",
+                                  return_value=mock.Mock(free=free_gb * gb)):
+            return network_preflight.enough_space(missing)
+
+    def test_rerun_with_all_models_needs_little_space(self):
+        self.assertTrue(self.check_space(free_gb=5, missing_gb=0))
+
+    def test_space_covers_missing_models_and_new_environment(self):
+        self.assertFalse(self.check_space(free_gb=20, missing_gb=20))
+        self.assertTrue(self.check_space(free_gb=22, missing_gb=20))
+        self.assertFalse(self.check_space(free_gb=22, missing_gb=20, torch_installed=False))
+
+    def test_unknown_size_does_not_stop_setup(self):
+        mock.patch.stopall()
+        with mock.patch.object(network_preflight, "remote_size", side_effect=OSError):
+            self.assertTrue(network_preflight.enough_space([(self.files[0][0], self.path)]))
+
+    def test_insufficient_space_stops_before_speed_test(self):
+        self.space.return_value = False
+        with mock.patch.object(network_preflight, "speed_probe") as probe:
+            self.assertEqual(network_preflight.preflight(self.files, 10, 8, False, False), 1)
+        probe.assert_not_called()
 
     def test_probe_reads_only_requested_bytes(self):
         class Response(io.BytesIO):

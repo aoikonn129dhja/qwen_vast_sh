@@ -36,6 +36,15 @@ export COMFY_SOURCE_URL
 runtime_clone_comfy "$CASE_DIR/runtime.json"
 runtime_clone_comfy "$CASE_DIR/runtime.json"
 [ ! -d "$RUNTIME_ROOT/repair-backups" ]
+# Weights saved by a custom node must move to shared storage and not block the repair.
+mkdir -p "$COMFY_DIR/models/sam3dbody"
+printf 'sam3d\n' > "$COMFY_DIR/models/sam3dbody/model.ckpt"
+printf 'damaged\n' > "$COMFY_DIR/main.py"
+runtime_make_env() { mkdir -p "$RUNTIME_ENV/bin"; ln -s "$BASE_PYTHON" "$PYTHON"; }
+runtime_clone_comfy "$CASE_DIR/runtime.json"
+[ "$(cat "$COMFY_DIR/main.py")" = working ]
+[ "$(cat "$SHARED_COMFY_DIR/models/sam3dbody/model.ckpt")" = sam3d ]
+
 printf 'damaged\n' > "$COMFY_DIR/main.py"
 mkdir -p "$COMFY_DIR/models"
 printf 'embedded-weight\n' > "$COMFY_DIR/models/embedded.safetensors"

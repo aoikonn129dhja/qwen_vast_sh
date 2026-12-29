@@ -23,16 +23,7 @@ runtime_clone_node https://github.com/AHEKOT/ComfyUI_VNCCS_Utils.git \
 runtime_clone_node https://github.com/rgthree/rgthree-comfy.git \
     bc48c6aaeca87bedbc14245d89f9bc6be37a630e "$COMFY_DIR/custom_nodes/rgthree-comfy"
 # Keep the working CUDA/PyTorch stack while resolving optional node dependencies.
-constraints="$(mktemp "$RUNTIME_ROOT/.vnccs-constraints.XXXXXXXX")"
-trap 'rm -f -- "$constraints"' EXIT
-"$PYTHON" - > "$constraints" <<'PY'
-from importlib.metadata import PackageNotFoundError, version
-for name in ('torch', 'torchvision', 'torchaudio'):
-    try:
-        print(f'{name}=={version(name)}')
-    except PackageNotFoundError:
-        pass
-PY
+constraints="$(runtime_torch_constraints)"
 "$PYTHON" -m pip install -c "$constraints" \
     -r "$COMFY_DIR/custom_nodes/ComfyUI_VNCCS_Utils/requirements.txt"
 echo 'VNCCS GUI node packs installed. Restart this ComfyUI backend to load them.'

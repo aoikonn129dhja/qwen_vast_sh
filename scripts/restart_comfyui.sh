@@ -3,6 +3,7 @@
 set -Eeuo pipefail
 
 RUNTIME_ROOT="${RUNTIME_ROOT:-/workspace/.qwen_runtime}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 LOG_DIR="$RUNTIME_ROOT/logs"
 mkdir -p "$RUNTIME_ROOT/locks" "$RUNTIME_ROOT/tmp"
 exec 9>"$RUNTIME_ROOT/locks/manual-control.lock"
@@ -106,6 +107,21 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 # 全インスタンスを起動完了待ちなしで並行起動する。
 for pid in "${PIDS[@]}"; do
   mapfile -d '' -t argv < "$TMP_DIR/$pid.args"
+
+  # 旧版で起動したプロセスには共有モデルの保存先が指定されていないため補う。
+  shared=''
+  has_models=0
+  for ((i=0; i < ${#argv[@]} - 1; i++)); do
+    case "${argv[i]}" in
+      --models-directory) has_models=1 ;;
+      --user-directory) shared="$(dirname -- "${argv[i+1]}")" ;;
+    esac
+  done
+  if (( has_models == 0 )) && [[ -d "$shared/models" ]]; then
+    "${argv[0]}" "$SCRIPT_DIR/runtime/shared_models.py" "${WORKDIRS[$pid]}" "$shared/models" ||
+      echo "共有保存先へ移せないモデルがあります: ${MODELS[$pid]}" >&2
+    argv+=(--models-directory "$shared/models")
+  fi
 
   log="$LOG_DIR/restart-${MODELS[$pid]}-$stamp-$pid.log"
 

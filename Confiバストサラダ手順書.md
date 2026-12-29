@@ -26,14 +26,8 @@ find /workspace/qwen_vast_sh/models -mindepth 2 -maxdepth 2 -type f -name setup.
 **使いたいモデルを1つ選び**、以下の該当コマンドだけを実行する。ルートにある共通 `setup.sh` にモデル名を渡す方式ではない。
 
 ```bash
-# Qwen Rapid v19
-cd /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v19 && bash setup.sh
-
 # Qwen Rapid v23
 cd /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v23 && bash setup.sh
-
-# Qwen Image Edit 2509
-cd /workspace/qwen_vast_sh/models/qwen-image-edit-2509 && bash setup.sh
 
 # Qwen Image Edit 2511
 cd /workspace/qwen_vast_sh/models/qwen-image-edit-2511 && bash setup.sh
@@ -51,7 +45,6 @@ cd /workspace/qwen_vast_sh/models/qwen-image-2.1-int8-lightning && bash setup.sh
 
 モデル取得前に Hugging Face の速度を測り、既定 10 MiB/s 未満では続行確認する。非対話実行では停止するため、低速でも続けると決めた場合だけ `ALLOW_SLOW_DOWNLOAD=1 bash setup.sh` を使う。速度判定を無効化しても、ダウンロードそのものが速くなるわけではない。
 
-
 ### Comfy UI 開き方
 Create tunnelで
 ```
@@ -63,7 +56,6 @@ bad gatewayの場合,以下で確認.JSONが返却されれば,Comfyは起動済
 ```
 curl --fail --silent http://127.0.0.1:8188/system_stats
 ```
-
 
 ### リポジトリを更新
 
@@ -104,22 +96,21 @@ bash /workspace/qwen_vast_sh/scripts/gpu_task_manager.sh
 bash /workspace/qwen_vast_sh/scripts/restart_comfyui.sh
 ```
 
-中身は
+稼働中のモデル別ComfyUIをすべて再起動する。実行中・待機中のジョブがある場合は停止せずに終了する。画面の入口になる共通Gateway（8188）は再起動しない。
+
+リポジトリ更新後に共通Gatewayへ変更を反映する場合は、次を実行する。
 ```sh
-pkill -f '[p]ython.*main.py' || true
-sleep 2
-
-cd /workspace/ComfyUI
-
-nohup /venv/main/bin/python main.py \
-  --listen 0.0.0.0 \
-  --port 8188 \
-  > /workspace/comfyui.log 2>&1 &
+python /workspace/qwen_vast_sh/scripts/runtime/runtime_control.py restart-gateway
 ```
 
 #### 再起動確認
 ```sh
-tail -f /workspace/comfyui.log
+python /workspace/qwen_vast_sh/scripts/runtime/runtime_control.py list
+```
+
+使用中のモデルのログは、次の診断の末尾に表示される `tail` コマンドで確認する。
+```sh
+bash /workspace/qwen_vast_sh/scripts/comfy_diagnose.sh
 ```
 
 ### モデルをVRAMにロード/アンロード
@@ -142,7 +133,7 @@ qwen_vast_sh/
 ```
 
 - `gpu_task_manager.sh`: GPU・VRAM・温度のバー、GPUプロセス、CPU・RAMなどを1秒ごとに表示する。Vast.aiのターミナルで `bash /workspace/qwen_vast_sh/scripts/gpu_task_manager.sh` を実行し、`Ctrl+C` で終了する。
-- `comfy_diagnose.sh`: ComfyUIのプロセス、ポート、ローカルHTTP応答、ログのエラー分類を読み取り専用で確認する。Vast.aiまたはSaladCloudのターミナルで `bash /workspace/qwen_vast_sh/scripts/comfy_diagnose.sh` を実行する。外部からの到達性は確認しない。
+- `comfy_diagnose.sh`: 使用中のモデルと共通Gatewayについて、プロセス、ポート、ローカルHTTP応答、ログのエラー分類を読み取り専用で確認する。セットアップが途中で止まったときや画面が開かないときに使い、末尾の「初期診断」を見る。別のモデルを調べる場合は先頭に `MODEL_ID=モデル名` を付ける。Vast.aiまたはSaladCloudのターミナルで `bash /workspace/qwen_vast_sh/scripts/comfy_diagnose.sh` を実行する。外部からの到達性は確認しない。
 - `setup_qwen_edit_model.sh`: Qwen Image Editモデルのセットアップ共通処理。直接実行せず、対象モデルの `models/<モデル名>/setup.sh` から利用する。
 - `vast_comfy_output_sync_and_log.py`: Windows側からComfyUIの生成物を回収し、生成条件をCSVに記録する。別途解説.
 
@@ -150,19 +141,6 @@ qwen_vast_sh/
 ```
 cd /workspace/.qwen_runtime/instances/qwen-image-2.1-int8-lightning/ComfyUI/custom_nodes
 git clone https://github.com/kymeraj/comfyui-load-image-with-filename.git
-```
-
-### Qwen Rapid v19のバッチ生成
-
-```bash
-# 入力画像とほぼ同じ縦横比、約315万画素で生成
-MATCH_INPUT_ASPECT=1 bash /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v19/run_batch.sh
-
-# 幅と高さを指定して生成
-WIDTH=1536 HEIGHT=2048 bash /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v19/run_batch.sh
-
-# 標準の1536×2048で生成
-bash /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v19/run_batch.sh
 ```
 
 ### Qwen Rapid v23の対話式バッチ生成
@@ -190,23 +168,14 @@ V23の参照workflowと同じく、入力画像はLanczosで約100万画素に�
 ### よく使う確認コマンド
 
 ```bash
-# ComfyUIのログ
-tail -n 100 /workspace/comfyui.log
+# 使用中モデルの状態確認（末尾にログを見るコマンドも表示）
+bash /workspace/qwen_vast_sh/scripts/comfy_diagnose.sh
+
+# 共通Gatewayのログ
+tail -n 100 /workspace/.qwen_runtime/logs/gateway.log
 
 # ComfyUIの起動確認
 curl --fail --silent http://127.0.0.1:8188/system_stats >/dev/null && echo "ComfyUI is ready"
-
-# Rapid v19の入力画像
-ls -lah /workspace/qwen_batch/input
-
-# Rapid v19のプロンプト
-sed -n '1,120p' /workspace/qwen_batch/prompts.md
-
-# Rapid v19の生成結果
-find /workspace/qwen_batch/output -maxdepth 2 -type f | head -n 50
-
-# Rapid v19の複数回分の出力を1フォルダへまとめる
-bash /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v19/flatten_output.sh
 ```
 
 ## 2. 共通セットアップ
@@ -240,7 +209,7 @@ cd /workspace/qwen_vast_sh
 find models -mindepth 2 -maxdepth 2 -type f -name setup.sh -printf '%h\n'
 ```
 
-表示されたパスがセットアップ可能なモデルのディレクトリです。`models/` 直下には参照用workflowだけのディレクトリもあるため、`setup.sh` があるディレクトリを選びます。
+表示されたパスがセットアップ可能なモデルのディレクトリです。`models/archive/` は使わないモデルの保管場所です。
 
 ### 2.4 モデルのディレクトリへ移動してセットアップする
 
@@ -272,141 +241,7 @@ setupが完了したら、Vast.aiのインスタンス画面で `Tunnels (Open N
 
 ## 3. モデル別の概要と使い方
 
-### 3.1 Qwen Rapid AIO NSFW v19
-
-モデルディレクトリ名:
-
-```text
-qwen-rapid-aio-nsfw-v19
-```
-
-入力画像と複数のプロンプトの全組み合わせを、コマンド1つで順番に生成するモデルです。V23には別途、Windows側から起動する対話式バッチがあります。
-
-#### セットアップ
-
-```bash
-cd /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v19
-bash setup.sh
-```
-
-ComfyUI、モデル、固定済み依存関係、バッチ用workflow、認証付きプレビューに必要なファイルが準備されます。
-
-#### 入力画像を配置
-
-Jupyterのファイルブラウザから、画像を次へアップロードします。
-
-```text
-/workspace/qwen_batch/input/
-```
-
-対応形式はPNG、JPG、JPEG、WebPです。サブディレクトリ内の画像は処理されないため、`input/` 直下へ置きます。
-
-#### prompts.mdを編集
-
-```text
-/workspace/qwen_batch/prompts.md
-```
-
-複数行プロンプトは、`##` で始まる見出しごとに分けます。
-
-```markdown
-# Qwen prompts
-
-## 1
-first prompt
-
-## 2
-second prompt
-```
-
-有効な `##` 見出しが1つもなければ、Markdown見出しと空行を除く各行が1プロンプトとして扱われます。
-
-#### バッチ生成を開始
-
-```bash
-bash /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v19/run_batch.sh
-```
-
-開始時に表示される `Images`、`Prompts`、`Total` を確認してください。`Total` は `Images × Prompts` です。
-
-`MATCH_INPUT_ASPECT=1` を指定すると、入力画像ごとに縦横比を計算し、約315万画素になるよう幅と高さを64px刻みに丸めます。
-
-```bash
-MATCH_INPUT_ASPECT=1 bash /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v19/run_batch.sh
-```
-
-`WIDTH` と `HEIGHT` で出力サイズを固定することもできます。
-
-```bash
-WIDTH=1536 HEIGHT=2048 bash /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v19/run_batch.sh
-```
-
-`MATCH_INPUT_ASPECT=1` と `WIDTH` または `HEIGHT` は同時に指定できません。入力画像が基準画素数の105%を超える場合は、元画像を変更せず、モデルへ渡す直前に縦横比を保って縮小されます。
-
-#### ライブプレビュー
-
-Terminalに表示される `Preview URL` をブラウザで開きます。
-
-```text
-user     : qwen
-password : Terminalに表示された20文字のパスワード
-```
-
-このプレビューは認証付きで、ComfyUI本体のポート8188とは別です。Preview URLが開けなくなった場合は、生成処理を止めずにQuick Tunnelだけを再起動できます。
-
-```bash
-bash /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v19/restart_preview_tunnel.sh
-```
-
-#### 生成中の注意
-
-- `run_batch.sh` は同時に複数起動しない。
-- 現在生成中の `/workspace/qwen_batch/output/<RUN_ID>/` を移動または削除しない。
-- 生成中に `flatten_output.sh` を実行しない。
-- 入力画像一覧と `prompts.md` は開始時に固定される。開始後の変更は次回のバッチから反映される。
-
-#### 結果をまとめて回収
-
-Terminalに `COMPLETE` が表示されてから実行します。
-
-```bash
-bash /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v19/flatten_output.sh
-```
-
-複数のRUN_IDに分かれた画像が、次へまとめられます。
-
-```text
-/workspace/qwen_batch/output/yyyy_mmdd_hhmm/
-```
-
-既存画像は上書きされません。Jupyterのファイルブラウザから、このフォルダをダウンロードします。
-
-### 3.2 Qwen Image Edit 2509
-
-モデルディレクトリ名:
-
-```text
-qwen-image-edit-2509
-```
-
-ComfyUIの画面上で操作するQwen Image Edit 2509です。DWPoseとAnimePoseも準備されます。リポジトリ管理のバッチ実行には対応していません。
-
-#### セットアップ
-
-```bash
-cd /workspace/qwen_vast_sh/models/qwen-image-edit-2509
-bash setup.sh
-```
-
-同梱している公式系workflowが、次の名前でComfyUIへ配置されます。
-
-```text
-Qwen-Image-Edit-2509-official.json
-```
-
-セットアップ後にComfyUIを開き、このworkflowを読み込みます。人物画像を `image1`、DWPoseまたはAnimePoseで作成した骨格画像を `image2` へ接続して使用します。
-
-### 3.3 Qwen Image Edit 2511
+### 3.1 Qwen Image Edit 2511
 
 モデルディレクトリ名:
 
@@ -414,7 +249,7 @@ Qwen-Image-Edit-2509-official.json
 qwen-image-edit-2511
 ```
 
-ComfyUIの画面上で操作するQwen Image Edit 2511 FP8 mixedです。DWPoseとAnimePoseも準備されます。リポジトリ管理のバッチ実行には対応していません。
+ComfyUIの画面上で操作するQwen Image Edit 2511 FP8 mixedです。DWPoseとOpenPose Studioも準備されます。リポジトリ管理のバッチ実行には対応していません。
 
 #### セットアップ
 
@@ -431,7 +266,7 @@ Qwen-Image-Edit-2511-official.json
 
 セットアップ時に、公式workflow内のBF16モデル名が、実際に導入するFP8 mixedモデル名へ置換されます。セットアップ後にComfyUIを開き、このworkflowを読み込みます。
 
-### 3.4 LTX-2.3 Uncensored Turbo v1.4 Q4_K_M
+### 3.2 LTX-2.3 Uncensored Turbo v1.4 Q4_K_M
 
 モデルディレクトリ名:
 
@@ -498,15 +333,7 @@ LTXV23KSampler
 
 モデル配布元ではライセンスが `unknown` と表示されています。商用利用や再配布を行う場合は、利用者自身で最新のライセンス条件を確認してください。
 
-### 3.5 Qwen Rapid AIO v1 reference
-
-```text
-models/qwen-rapid-aio-v1-reference/
-```
-
-これは2入力参照workflowの保管場所で、セットアップ可能なモデルではありません。このディレクトリには `setup.sh` がありません。モデル配布元とSHA-256が未定義で、workflowにSaveImageノードもないため、実行用workflowと混同しないでください。
-
-### 3.6 Wan2.2-TI2V-5B-Turbo FP16
+### 3.3 Wan2.2-TI2V-5B-Turbo FP16
 
 通常版 `wan2.2-ti2v-5b` の構成を流用した、4ステップの画像から動画を生成するI2Vモデルです。
 
@@ -602,19 +429,15 @@ bash /opt/salad/select_model.sh qwen-rapid-aio-nsfw-v23
 
 利用できる ComfyUI モデル（使うモデルごとに `select_model.sh` を実行する）:
 
-- Qwen Rapid AIO NSFW v19: `bash /opt/salad/select_model.sh qwen-rapid-aio-nsfw-v19`
 - Qwen Rapid AIO NSFW v23: `bash /opt/salad/select_model.sh qwen-rapid-aio-nsfw-v23`
-- Qwen Image Edit 2509: `bash /opt/salad/select_model.sh qwen-image-edit-2509`
 - Qwen Image Edit 2511: `bash /opt/salad/select_model.sh qwen-image-edit-2511`
 - LTX 2.3 Q4: `bash /opt/salad/select_model.sh ltx-2.3-uncensored-v1.4-q4`
 - Qwen Image 2.1 GGUF: `bash /opt/salad/select_model.sh qwen-image-2.1-uncensored-gguf`
 - Qwen Image 2.1 INT8 Lightning: `bash /opt/salad/select_model.sh qwen-image-2.1-int8-lightning`
-- Qwen3-VL 8B: `bash /opt/salad/select_model.sh qwen3-vl-8b-instruct`
 - Wan 2.2 TI2V 5B: `bash /opt/salad/select_model.sh wan2.2-ti2v-5b`
 - Wan 2.2 TI2V 5B Turbo: `bash /opt/salad/select_model.sh wan2.2-ti2v-5b-turbo`
 - Wan 2.2 Enhanced NSFW SVI FP8: `bash /opt/salad/select_model.sh wan2.2-enhanced-nsfw`
 
-LightWan 2.2 A14B は LightX2V を使う CLI モデルであり、SaladCloud の ComfyUI Gateway では選べない。Vast.ai 側でも推論用の標準実行コマンドと必要資産の検証は未整備。
 
 別のモデルを導入したら、そのモデルのワークフローを開いて Queue する。不要になったモデルの登録だけ解除する場合は、名前を指定する。
 
@@ -661,15 +484,12 @@ git -C /workspace/qwen_vast_sh pull --ff-only origin main
 ### セキュリティ
 
 - ComfyUIのポート8188をVast.ai Tunnelで公開した場合、そのURLには認証がない。
-- Rapid v19の `Preview URL` は認証付きだが、URLとパスワードを同時に共有しない。
 - Terminalのスクリーンショットには、URLやパスワードが写り込む可能性がある。
 - 作業終了後は、不要になったTunnelを削除する。
 
 ### 詳細資料
 
-- リポジトリ全体とRapid v19の詳細: [README.md](./README.md)
+- リポジトリ全体: [README.md](./README.md)
 - モデルディレクトリの規約: [models/README.md](./models/README.md)
-- Rapid v19: [models/qwen-rapid-aio-nsfw-v19/README.md](./models/qwen-rapid-aio-nsfw-v19/README.md)
-- Qwen Image Edit 2509: [models/qwen-image-edit-2509/README.md](./models/qwen-image-edit-2509/README.md)
 - Qwen Image Edit 2511: [models/qwen-image-edit-2511/README.md](./models/qwen-image-edit-2511/README.md)
 - LTX-2.3 v1.4 Q4: [models/ltx-2.3-uncensored-v1.4-q4/README.md](./models/ltx-2.3-uncensored-v1.4-q4/README.md)

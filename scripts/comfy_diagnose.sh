@@ -5,12 +5,47 @@
 
 set -u
 export LC_ALL=C
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 WORKSPACE="${WORKSPACE:-/workspace}"
-COMFY_DIR="${COMFY_DIR:-$WORKSPACE/ComfyUI}"
-PYTHON="${PYTHON:-/venv/main/bin/python}"
-COMFY_LOG="${COMFY_LOG:-$WORKSPACE/comfyui.log}"
-PID_FILE="${COMFY_PID_FILE:-$WORKSPACE/comfyui.pid}"
+RUNTIME_ROOT="${RUNTIME_ROOT:-$WORKSPACE/.qwen_runtime}"
+
+# The Gateway on 8188 is shared. Each model has its own ComfyUI, Python and log.
+MODEL_IDS=()
+for registry in "$RUNTIME_ROOT"/state/registered/*.json; do
+  [[ -f "$registry" ]] || continue
+  model_id="$(basename -- "$registry" .json)"
+  grep -Eq '"runtime_type"[[:space:]]*:[[:space:]]*"comfyui"' "$registry" 2>/dev/null || continue
+  [[ "$model_id" =~ ^[a-z0-9][a-z0-9.-]*$ ]] && MODEL_IDS+=("$model_id")
+done
+MODEL_ID="${MODEL_ID:-}"
+if [[ -z "$MODEL_ID" && -r "$RUNTIME_ROOT/state/active_model" ]]; then
+  IFS= read -r MODEL_ID < "$RUNTIME_ROOT/state/active_model" || true
+fi
+[[ -n "$MODEL_ID" ]] || MODEL_ID="${MODEL_IDS[0]:-}"
+if [[ -n "$MODEL_ID" && ! "$MODEL_ID" =~ ^[a-z0-9][a-z0-9.-]*$ ]]; then
+  printf '無効なモデルIDです。\n' >&2
+  exit 2
+fi
+model_port() {
+  sed -n 's/^[[:space:]]*"port"[[:space:]]*:[[:space:]]*\([0-9]\{1,5\}\).*/\1/p' \
+    "$RUNTIME_ROOT/state/registered/$1.json" 2>/dev/null | head -n 1
+}
+# restart_comfyui.sh writes a new log file each time; use the newest one.
+newest_log() {
+  local file newest="$RUNTIME_ROOT/logs/$1.log"
+  for file in "$RUNTIME_ROOT/logs/restart-$1-"[0-9]*.log; do
+    [[ -f "$file" && ( ! -f "$newest" || "$file" -nt "$newest" ) ]] && newest="$file"
+  done
+  printf '%s' "$newest"
+}
+MODEL_PORT="$(model_port "$MODEL_ID")"
+COMFY_DIR="${COMFY_DIR:-$RUNTIME_ROOT/instances/$MODEL_ID/ComfyUI}"
+PYTHON="${PYTHON:-$RUNTIME_ROOT/environments/$MODEL_ID/bin/python}"
+COMFY_LOG="${COMFY_LOG:-$(newest_log "$MODEL_ID")}"
+PID_FILE="${COMFY_PID_FILE:-$RUNTIME_ROOT/state/$MODEL_ID.pid}"
+GATEWAY_LOG="$RUNTIME_ROOT/logs/gateway.log"
+GATEWAY_PID_FILE="$RUNTIME_ROOT/state/gateway.pid"
 READY_FILE="${SALAD_READY_FILE:-$WORKSPACE/.salad-setup-ready}"
 COMFY_PORT="${COMFY_PORT:-8188}"
 AUTH_PORT="${AUTH_PORT:-8190}"
@@ -20,9 +55,10 @@ case "${1:-}" in
   -h|--help)
     cat <<'HELP'
 使い方: bash comfy_diagnose.sh
-環境変数: WORKSPACE, COMFY_DIR, PYTHON, COMFY_LOG,
+環境変数: WORKSPACE, RUNTIME_ROOT, MODEL_ID, COMFY_DIR, PYTHON, COMFY_LOG,
           COMFY_PID_FILE, SALAD_READY_FILE, COMFY_PORT, AUTH_PORT, GATEWAY_PORT
-このスクリプトは読み取り専用です。ログ本文・環境変数の値・画像・プロンプトは表示しません。
+このスクリプトは読み取り専用です。対象は使用中のモデルです。別のモデルは MODEL_ID=モデル名 で指定します。
+ログ本文・環境変数の値・画像・プロンプトは表示しません。
 HTTPアクセス先は127.0.0.1と::1のみです。外部との通信は行いません。
 HELP
     exit 0 ;;
@@ -66,12 +102,12 @@ process_exists() {
   esac
   for path in /proc/[0-9]*; do
     [[ -r "$path/comm" && -r "$path/cmdline" ]] || continue
-    IFS= read -r comm < "$path/comm" || continue
+    IFS= read -r comm 2>/dev/null < "$path/comm" || continue
     case "$type:$comm" in
       comfy:python*|proxy:python*|socat:socat) ;;
       *) continue ;;
     esac
-    if tr '\0' '\n' < "$path/cmdline" 2>/dev/null | grep -Fq -- "$needle"; then
+    if tr '\0' '\n' 2>/dev/null < "$path/cmdline" | grep -Fq -- "$needle"; then
       return 0
     fi
   done
@@ -155,6 +191,8 @@ else
   PLATFORM='vast'
   item '構成判定' 'Vast.ai等（Salad専用起動ファイルなし）'
 fi
+item '登録済みモデル' "${#MODEL_IDS[@]}個"
+item '診断対象モデル' "${MODEL_ID:-なし（setup.shが未完了）}"
 item 'ComfyUI配置' "$([[ -f "$COMFY_DIR/main.py" ]] && printf 'OK' || printf 'main.pyなし')"
 item 'Python実行ファイル' "$([[ -x "$PYTHON" ]] && printf 'OK' || printf 'なし／実行不可')"
 if [[ -x "$PYTHON" ]]; then
@@ -167,25 +205,30 @@ if [[ -f "$COMFY_DIR/main.py" ]] && command -v git >/dev/null 2>&1; then
 fi
 
 section '2. プロセス・PID'
-if [[ -r "$PID_FILE" ]]; then
-  IFS= read -r pid < "$PID_FILE" || true
+check_pid() {
+  local label="$1" file="$2" pid='' state
+  if [[ ! -r "$file" ]]; then
+    item "$label" 'なし／読み取り不可'
+    return
+  fi
+  IFS= read -r pid < "$file" || true
   if [[ "${pid:-}" =~ ^[0-9]+$ ]]; then
     if kill -0 "$pid" 2>/dev/null; then
       state="$(sed -n 's/^.*) \([A-Za-z]\) .*/\1/p' "/proc/$pid/stat" 2>/dev/null || true)"
       if [[ "$state" == Z || "$state" == X ]]; then
-        item 'comfyui.pid' "PID $pid はゾンビ／終了状態"
+        item "$label" "PID $pid はゾンビ／終了状態"
       else
-        item 'comfyui.pid' "PID $pid は存在（ComfyUI本人かは未確定）"
+        item "$label" "PID $pid は存在（対象のプロセスかは未確定）"
       fi
     else
-      item 'comfyui.pid' "古いPID（$pid は存在しない／アクセス不可）"
+      item "$label" "古いPID（$pid は存在しない／アクセス不可）"
     fi
   else
-    item 'comfyui.pid' '内容がPIDとして無効'
+    item "$label" '内容がPIDとして無効'
   fi
-else
-  item 'comfyui.pid' 'なし／読み取り不可'
-fi
+}
+check_pid '共通Gateway' "$GATEWAY_PID_FILE"
+check_pid '対象モデル' "$PID_FILE"
 if process_exists comfy; then
   item 'main.pyプロセス' '検出'
 else
@@ -205,9 +248,10 @@ if [[ "$PLATFORM" == salad ]]; then
 fi
 
 section '3. ポート待受'
-for row in "ComfyUI:$COMFY_PORT" "Auth proxy:$AUTH_PORT" "Gateway:$GATEWAY_PORT"; do
-  [[ "$PLATFORM" == salad || "$row" == ComfyUI:* ]] || continue
+for row in "共通Gateway:$COMFY_PORT" "対象ComfyUI:$MODEL_PORT" "Auth proxy:$AUTH_PORT" "Salad入口:$GATEWAY_PORT"; do
+  [[ "$PLATFORM" == salad || "$row" == 共通Gateway:* || "$row" == 対象ComfyUI:* ]] || continue
   label="${row%%:*}"; port="${row##*:}"
+  [[ -n "$port" ]] || { item "$label" 'ポート不明'; continue; }
   binds="$(listener_summary "$port")"
   item "$label ($port)" "${binds:-LISTENなし}"
 done
@@ -216,10 +260,22 @@ if [[ "$PLATFORM" == salad ]]; then
 fi
 
 section '4. ローカルHTTP確認（認証情報なし）'
-COMFY_API="$(http_status "http://127.0.0.1:$COMFY_PORT/system_stats")"
-COMFY_ROOT="$(http_status "http://127.0.0.1:$COMFY_PORT/")"
-item "ComfyUI API ($COMFY_PORT)" "HTTP $COMFY_API"
-item "ComfyUI画面 ($COMFY_PORT)" "HTTP $COMFY_ROOT"
+ROUTER_API="$(http_status "http://127.0.0.1:$COMFY_PORT/runtime/healthz")"
+COMFY_API=000
+COMFY_ROOT=000
+if [[ -n "$MODEL_PORT" ]]; then
+  COMFY_API="$(http_status "http://127.0.0.1:$MODEL_PORT/system_stats")"
+  COMFY_ROOT="$(http_status "http://127.0.0.1:$MODEL_PORT/")"
+fi
+# Do not request other Gateway paths: they would start a stopped backend.
+item "共通Gateway ($COMFY_PORT)" "HTTP $ROUTER_API"
+item "対象ComfyUI API (${MODEL_PORT:--})" "HTTP $COMFY_API"
+item "対象ComfyUI画面 (${MODEL_PORT:--})" "HTTP $COMFY_ROOT"
+for other in "${MODEL_IDS[@]}"; do
+  [[ "$other" != "$MODEL_ID" ]] || continue
+  port="$(model_port "$other")"
+  [[ -n "$port" ]] && item "$other ($port)" "HTTP $(http_status "http://127.0.0.1:$port/system_stats") （対象外）"
+done
 if [[ "$PLATFORM" == salad ]]; then
   PROXY_HEALTH="$(http_status "http://127.0.0.1:$AUTH_PORT/healthz")"
   PROXY_AUTH="$(http_status "http://127.0.0.1:$AUTH_PORT/")"
@@ -276,7 +332,8 @@ if [[ -r /sys/fs/cgroup/memory.events ]]; then
 fi
 
 section '7. ログ分類（内容は表示しない）'
-log_check "$COMFY_LOG" 'ComfyUIログ'
+log_check "$COMFY_LOG" '対象ComfyUIログ'
+log_check "$GATEWAY_LOG" '共通Gatewayログ'
 if [[ "$PLATFORM" == salad ]]; then
   log_check "$WORKSPACE/salad-setup.log" 'Salad setupログ'
 fi
@@ -284,15 +341,21 @@ fi
 section '8. 初期診断'
 if [[ "$COMFY_API" == SKIP ]]; then
   printf '  [不明] curlがないためHTTP疎通の判定はできません。\n'
+elif [[ -z "$MODEL_ID" ]]; then
+  printf '  [問題] 登録済みモデルがありません。使うモデルの setup.sh を実行してください。\n'
+elif [[ "$ROUTER_API" != 200 ]]; then
+  printf '  [問題] 共通Gateway（%s）が応答していません（HTTP %s）。\n' "$COMFY_PORT" "$ROUTER_API"
+  printf '  → 実行: python %q restart-gateway\n' "$SCRIPT_DIR/runtime/runtime_control.py"
 elif [[ "$COMFY_API" != 200 ]]; then
-  printf '  [問題] ComfyUIの内部APIが正常に応答していません（HTTP %s）。\n' "$COMFY_API"
+  printf '  [問題] 対象ComfyUIの内部APIが正常に応答していません（HTTP %s）。\n' "$COMFY_API"
+  printf '  → 停止中なら、ブラウザで画面を開くかQueueすると自動で起動します。\n'
   if [[ -f "$COMFY_DIR/main.py" ]]; then
     printf '  → PID、ポート待受、起動ログのエラー分類、GPUとディスクを確認。\n'
   else
     printf '  → ComfyUIのセットアップが未完了か、配置先が異なります。\n'
   fi
   if [[ "$PLATFORM" == salad ]]; then
-    printf '  → 先に8188の応答を回復させる必要があります。\n'
+    printf '  → 先に対象ComfyUIの応答を回復させる必要があります。\n'
   fi
 elif [[ "$COMFY_ROOT" != 200 ]]; then
   printf '  [問題] APIは応答しますが、画面URLはHTTP %sです。\n' "$COMFY_ROOT"
@@ -322,4 +385,5 @@ printf '  ※ この診断だけでは外部Gateway/Tunnelの到達性を検証�
 section '9. 補足'
 printf '  生ログを手元で確認するコマンド（内容は共有前に検閲してください）:\n'
 printf '    tail -n 100 %q\n' "$COMFY_LOG"
+printf '    tail -n 100 %q\n' "$GATEWAY_LOG"
 printf '  このスクリプトは機密情報を外部送信しません。\n'

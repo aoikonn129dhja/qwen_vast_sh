@@ -43,7 +43,7 @@ class ReferencePoseTests(unittest.TestCase):
 
     def test_workflow_sends_reference_only_to_editor(self):
         workflow = json.loads(
-            (MODULE_PATH.parents[2] / "workflows/2511-pose-reference-edit.json")
+            (MODULE_PATH.parents[2] / "workflows/2511-骨格推定-関節編集-画像生成_名前保持.json")
             .read_text(encoding="utf-8")
         )
         nodes = {node["id"]: node for node in workflow["nodes"]}

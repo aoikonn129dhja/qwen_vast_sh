@@ -7,10 +7,12 @@ import argparse
 import asyncio
 from contextlib import asynccontextmanager
 import fcntl
+import ipaddress
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from aiohttp import ClientError, ClientSession, WSMsgType, web
+from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 
 from scheduler import Scheduler
 
@@ -40,12 +42,50 @@ async def runtime_lock(request: web.Request):
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
 
+def is_loopback(host: str | None) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host or "").is_loopback
+    except ValueError:
+        return False
+
+
+def reject_cross_origin(request: web.Request) -> None:
+    """Keep other websites from queueing work through the user's browser.
+
+    Origin is removed before relaying, so ComfyUI's own check cannot see it.
+    Requests without browser headers (batch scripts, curl) stay allowed.
+    """
+    if request.method in ("GET", "HEAD", "OPTIONS") and "Upgrade" not in request.headers:
+        return
+    site = request.headers.get("Sec-Fetch-Site")
+    if site == "cross-site":
+        raise web.HTTPForbidden(text="Cross-site request refused")
+    origin = request.headers.get("Origin")
+    # A tunnel may rewrite Host, so trust the browser's own verdict when present.
+    if origin and site is None:
+        try:
+            origin_netloc = urlsplit(origin).netloc.lower()
+            host = urlsplit(f"//{request.host}").hostname
+        except ValueError as exc:
+            raise web.HTTPForbidden(text="Invalid Origin or Host") from exc
+        if is_loopback(host) and origin_netloc != request.host.lower():
+            raise web.HTTPForbidden(text="Cross-origin request refused")
+
+
+def as_dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
 def identify_prompt(prompt: dict, models: dict[str, dict]) -> str | None:
     if not isinstance(prompt, dict) or not isinstance(prompt.get("prompt"), dict):
         raise ValueError("Expected a prompt object")
-    extra = prompt.get("extra_data", {})
-    workflow = extra.get("extra_pnginfo", {}).get("workflow", {})
-    explicit = extra.get("qwen_model_id") or workflow.get("extra", {}).get("qwen_model_id")
+    extra = as_dict(prompt.get("extra_data"))
+    workflow = as_dict(as_dict(extra.get("extra_pnginfo")).get("workflow"))
+    explicit = extra.get("qwen_model_id") or as_dict(workflow.get("extra")).get("qwen_model_id")
+    if explicit is not None and not isinstance(explicit, str):
+        raise ValueError("qwen_model_id must be a string")
     nodes = prompt.get("prompt", {})
     files, types = set(), set()
     serialized = json.dumps(nodes, ensure_ascii=False)
@@ -53,7 +93,7 @@ def identify_prompt(prompt: dict, models: dict[str, dict]) -> str | None:
         if config["runtime_type"] != "comfyui":
             continue
         signatures = config.get("signatures", {})
-        if any(node.get("class_type") in signatures.get("node_types", []) for node in nodes.values()):
+        if any(as_dict(node).get("class_type") in signatures.get("node_types", []) for node in nodes.values()):
             types.add(model_id)
         if any(name in serialized for name in signatures.get("model_files", [])):
             files.add(model_id)
@@ -71,8 +111,9 @@ def identify_prompt(prompt: dict, models: dict[str, dict]) -> str | None:
 async def activate(request: web.Request, model_id: str) -> dict:
     scheduler: Scheduler = request.app[SCHEDULER_KEY]
     current = scheduler.active_model()
-    if current and current != model_id and scheduler.status(current)["state"] == "RUNNING":
-        raise web.HTTPConflict(text=f"Queue is busy: {current}")
+    if current and current != model_id:
+        if (await asyncio.to_thread(scheduler.status, current))["state"] == "RUNNING":
+            raise web.HTTPConflict(text=f"Queue is busy: {current}")
     try:
         return await scheduler.start(model_id)
     except ValueError as exc:
@@ -88,7 +129,9 @@ def headers_for_upstream(headers) -> dict[str, str]:
 async def selected_model(request: web.Request) -> str:
     scheduler: Scheduler = request.app[SCHEDULER_KEY]
     model_id = scheduler.active_model()
-    if model_id and scheduler.status(model_id)["state"] in ("BACKEND_READY", "RUNNING"):
+    # A backend that is busy loading weights may not answer HTTP for a while.
+    # Relay to it anyway and let the request wait instead of failing.
+    if model_id and await asyncio.to_thread(scheduler.accepting, model_id):
         return model_id
     # A backend is needed to display the editor even before a workflow is opened.
     # Starting it does not queue inference or load model weights.
@@ -173,6 +216,7 @@ async def relay_http(request: web.Request, port: int) -> web.StreamResponse:
 
 
 async def handle(request: web.Request) -> web.StreamResponse:
+    reject_cross_origin(request)
     scheduler: Scheduler = request.app[SCHEDULER_KEY]
     scheduler.load_registry()
     # ComfyUI's browser client prefixes API requests with /api. Match both
@@ -184,17 +228,21 @@ async def handle(request: web.Request) -> web.StreamResponse:
         return web.FileResponse(Path(__file__).with_name("frontend.js"),
                                 headers={"Cache-Control": "no-store"})
     if path == "/runtime/select" and request.method == "POST":
-        data = await request.json()
+        try:
+            data = await request.json()
+        except ValueError as exc:
+            raise web.HTTPBadRequest(text="Expected JSON") from exc
         if not isinstance(data, dict) or not isinstance(data.get("model_id"), str):
             raise web.HTTPBadRequest(text="Expected a model_id string")
         async with runtime_lock(request):
             target = await activate(request, data.get("model_id"))
         return web.json_response({"model_id": target["model_id"], "port": target["port"]})
     if path == "/runtime/models":
-        return web.json_response({name: {**scheduler.status(name),
-                                        "signatures": model.get("signatures", {})}
-                                  for name, model in scheduler.models.items()
-                                  if model["runtime_type"] == "comfyui"})
+        models = {name: model for name, model in scheduler.models.items()
+                  if model["runtime_type"] == "comfyui"}
+        states = await asyncio.gather(*(asyncio.to_thread(scheduler.status, name) for name in models))
+        return web.json_response({name: {**state, "signatures": model.get("signatures", {})}
+                                  for (name, model), state in zip(models.items(), states)})
     if path == "/runtime/current":
         return web.json_response({"model_id": scheduler.active_model()})
     if path == "/prompt" and request.method == "POST":
@@ -208,21 +256,29 @@ async def handle(request: web.Request) -> web.StreamResponse:
             raise web.HTTPConflict(text="Cannot identify workflow model; set extra.qwen_model_id")
         async with runtime_lock(request):
             target = await activate(request, model_id)
-            async with request.app[SESSION_KEY].post(
-                f"http://127.0.0.1:{target['port']}/prompt", data=body,
-                headers={"Content-Type": "application/json"},
-            ) as upstream:
-                return web.Response(body=await upstream.read(), status=upstream.status,
-                                    content_type=upstream.content_type)
+            # Bounded, because the control lock is held until the job is queued.
+            try:
+                async with request.app[SESSION_KEY].post(
+                    f"http://127.0.0.1:{target['port']}/prompt", data=body,
+                    headers={"Content-Type": "application/json"},
+                    timeout=ClientTimeout(total=300),
+                ) as upstream:
+                    return web.Response(body=await upstream.read(), status=upstream.status,
+                                        content_type=upstream.content_type)
+            except (ClientError, asyncio.TimeoutError) as exc:
+                raise web.HTTPBadGateway(text="Backend unavailable") from exc
     model_id = await selected_model(request)
     target = scheduler.models[model_id]
     if path == "/extensions":
-        async with request.app[SESSION_KEY].get(
-            f"http://127.0.0.1:{target['port']}{request.rel_url}"
-        ) as upstream:
-            if upstream.status != 200:
-                raise web.HTTPBadGateway(text="Backend extension list unavailable")
-            extensions = await upstream.json()
+        try:
+            async with request.app[SESSION_KEY].get(
+                f"http://127.0.0.1:{target['port']}{request.rel_url}"
+            ) as upstream:
+                if upstream.status != 200:
+                    raise web.HTTPBadGateway(text="Backend extension list unavailable")
+                extensions = await upstream.json()
+        except (ClientError, asyncio.TimeoutError) as exc:
+            raise web.HTTPBadGateway(text="Backend unavailable") from exc
         return web.json_response([*extensions, "/runtime/frontend.js"],
                                  headers={"Cache-Control": "no-store"})
     if request.headers.get("Upgrade", "").lower() == "websocket":
@@ -232,7 +288,9 @@ async def handle(request: web.Request) -> web.StreamResponse:
 
 async def app_context(app: web.Application):
     app[CONTROL_KEY] = asyncio.Lock()
-    app[SESSION_KEY] = ClientSession(auto_decompress=False)
+    app[SESSION_KEY] = ClientSession(
+        # Uploads, downloads and node routes may run for longer than five minutes.
+        auto_decompress=False, timeout=ClientTimeout(total=None, sock_connect=30))
     yield
     await app[SESSION_KEY].close()
 
@@ -246,7 +304,7 @@ def main() -> None:
     app[SCHEDULER_KEY] = Scheduler(args.root)
     app.cleanup_ctx.append(app_context)
     app.router.add_route("*", "/{tail:.*}", handle)
-    web.run_app(app, host="0.0.0.0", port=args.port)
+    web.run_app(app, host="127.0.0.1", port=args.port)
 
 
 if __name__ == "__main__":

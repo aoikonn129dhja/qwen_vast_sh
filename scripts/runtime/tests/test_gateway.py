@@ -1,7 +1,9 @@
+import asyncio
 import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -66,6 +68,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             def status(self, model_id):
                 return {"state": "RUNNING" if self.busy else "BACKEND_READY", "active": model_id == self.active,
                         "port": self.models[model_id]["port"], "vram_loaded": None}
+
+            def accepting(self, model_id):
+                return self.models[model_id]["port"] is not None
 
             async def start(self, model_id):
                 self.started.append(model_id)
@@ -147,6 +152,65 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.post("/prompt", json={"prompt": {}})
         self.assertEqual(response.status, 409)
         self.assertEqual(self.scheduler.started, [])
+
+    async def test_slow_status_check_does_not_block_other_requests(self):
+        self.scheduler.status = lambda model_id: time.sleep(1.5) or {"state": "ERROR"}
+        slow = asyncio.create_task(self.client.get("/runtime/models"))
+        await asyncio.sleep(0.2)
+        started = time.monotonic()
+        response = await self.client.get("/runtime/healthz")
+        self.assertEqual(response.status, 200)
+        self.assertLess(time.monotonic() - started, 0.7)
+        self.assertEqual((await slow).status, 200)
+
+    async def test_listening_backend_is_used_even_when_its_status_is_unknown(self):
+        self.scheduler.status = lambda model_id: {"state": "ERROR"}
+        response = await self.client.get("/object_info")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(self.scheduler.started, [])
+
+    async def test_long_transfers_have_no_total_timeout(self):
+        self.assertIsNone(self.client.app[gateway.SESSION_KEY].timeout.total)
+
+    async def test_other_websites_cannot_queue_or_switch(self):
+        payload = {"prompt": {"1": {"class_type": "SpecialNode", "inputs": {}}}}
+        for path, body in (("/prompt", payload), ("/api/prompt", payload),
+                           ("/runtime/select", {"model_id": "model-b"}), ("/upload/image", {})):
+            for headers in ({"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://evil.example"}):
+                with self.subTest(path=path, headers=headers):
+                    response = await self.client.post(path, json=body, headers=headers)
+                    self.assertEqual(response.status, 403)
+        self.assertEqual(self.scheduler.started, [])
+
+    async def test_same_site_browser_and_tunnel_requests_are_allowed(self):
+        payload = {"prompt": {"1": {"class_type": "SpecialNode", "inputs": {}}}}
+        port = self.server.port
+        for headers in ({"Origin": f"http://127.0.0.1:{port}"},
+                        {"Origin": "https://name.trycloudflare.com", "Host": "name.trycloudflare.com"},
+                        {"Origin": "https://name.trycloudflare.com", "Sec-Fetch-Site": "same-origin"}):
+            with self.subTest(headers=headers):
+                response = await self.client.post("/prompt", json=payload, headers=headers)
+                self.assertEqual(response.status, 200)
+
+    async def test_link_from_another_site_can_open_the_editor(self):
+        response = await self.client.get("/", headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(response.status, 200)
+
+    async def test_null_metadata_does_not_crash(self):
+        nodes = {"1": {"class_type": "SpecialNode", "inputs": {}}}
+        for extra in (None, {"extra_pnginfo": None}, {"extra_pnginfo": {"workflow": None}},
+                      {"extra_pnginfo": {"workflow": {"extra": None}}}):
+            with self.subTest(extra=extra):
+                response = await self.client.post("/prompt", json={"prompt": nodes, "extra_data": extra})
+                self.assertEqual(response.status, 200)
+        response = await self.client.post("/runtime/select", data="not json")
+        self.assertEqual(response.status, 400)
+
+    async def test_stopped_backend_returns_bad_gateway(self):
+        await self.backend.close()
+        response = await self.client.post("/prompt", json={"prompt": {
+            "1": {"class_type": "SpecialNode", "inputs": {}}}})
+        self.assertEqual(response.status, 502)
 
     async def test_websocket_progress_reaches_selected_backend(self):
         socket = await self.client.ws_connect("/ws")

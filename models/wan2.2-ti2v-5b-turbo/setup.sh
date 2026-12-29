@@ -67,7 +67,9 @@ if [ ! -x "$UV" ]; then UV="$(command -v uv || true)"; fi
 [ -n "$UV" ] && [ -x "$UV" ] || { echo 'uv is required' >&2; exit 1; }
 
 run_step 4 'ComfyUI code and shared data paths' runtime_clone_comfy "$MODEL_DIR/runtime.json"
-run_step 5 'ComfyUI Python dependencies' "$UV" pip install --python "$PYTHON" -r "$COMFY_DIR/requirements.txt"
+TORCH_CONSTRAINTS="$(runtime_torch_constraints)"
+run_step 5 'ComfyUI Python dependencies' runtime_uv_install_requirements \
+    "$UV" "$PYTHON" "$COMFY_DIR/requirements.txt" "" "$TORCH_CONSTRAINTS"
 run_step 6 'Hugging Face download dependencies' "$UV" pip install --python "$PYTHON" 'huggingface_hub>=0.34,<2'
 mkdir -p "$SHARED_COMFY_DIR/models/diffusion_models" "$SHARED_COMFY_DIR/models/text_encoders" "$SHARED_COMFY_DIR/models/vae"
 CURRENT_STEP="7-9"

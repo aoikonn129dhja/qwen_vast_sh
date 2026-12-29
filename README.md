@@ -19,18 +19,14 @@ Vast.aiとSaladCloud上でComfyUI画像・動画モデルを利用するため�
 
 | ディレクトリ | 用途 | バッチ |
 |---|---|---|
-| `qwen-rapid-aio-nsfw-v19` | 入力画像とプロンプトのバッチ生成 | 対応 |
 | `qwen-rapid-aio-nsfw-v23` | Windowsから画像を転送する対話式バッチ生成 | 対応 |
-| `qwen-image-edit-2509` | ComfyUIでの公式系画像編集・ポーズ入力 | 非対応 |
 | `qwen-image-edit-2511` | ComfyUIでの公式系画像編集・ポーズ入力 | 非対応 |
 | `ltx-2.3-uncensored-v1.4-q4` | ComfyUIでの画像から動画の生成 | 非対応 |
+| `qwen-image-2.1-int8-lightning` | Qwen Image 2.1 INT8 とVNCCSポーズ編集 | 非対応 |
+| `qwen-image-2.1-uncensored-gguf` | Qwen Image 2.1 GGUF | 非対応 |
+| `wan2.2-ti2v-5b` | Wan 2.2 TI2V 5B 動画生成 | 非対応 |
+| `wan2.2-ti2v-5b-turbo` | Wan 2.2 TI2V 5B Turbo 動画生成 | 非対応 |
 | `wan2.2-enhanced-nsfw` | Wan 2.2 Enhanced SVI FP8 動画生成 | 非対応 |
-
-Rapid v19のバッチ実行:
-
-```bash
-bash /workspace/qwen_vast_sh/models/qwen-rapid-aio-nsfw-v19/run_batch.sh
-```
 
 Rapid v23はVast側で `models/qwen-rapid-aio-nsfw-v23/setup.sh` を実行した後、Windows側のターミナルから次を実行する。画像ディレクトリのWindowsフルパスとプロンプトを入力すると、SSH転送と生成を続けて行う。生成物はComfyUIの `output/` に残り、`local_tools/vast_comfy_output_sync_and_log.py` で回収できる。
 
@@ -47,32 +43,19 @@ python local_tools\qwen_v23_batch.py ssh://root@ホスト:ポート
 qwen_vast_sh/
 ├─ salad/                     # SaladCloud containers
 ├─ models/
-│  ├─ qwen-rapid-aio-nsfw-v19/
-│  │  ├─ setup.sh
-│  │  ├─ run_batch.sh
-│  │  ├─ flatten_output.sh
-│  │  ├─ restart_preview_tunnel.sh
-│  │  ├─ requirements.in
-│  │  ├─ requirements.lock
-│  │  └─ workflows/batch-save-image.json
 │  ├─ qwen-rapid-aio-nsfw-v23/
 │  │  ├─ setup.sh
 │  │  ├─ run_batch.sh
 │  │  └─ workflows/batch-save-image.json
-│  ├─ qwen-image-edit-2509/
-│  │  ├─ model.conf
-│  │  ├─ setup.sh
-│  │  └─ workflows/official.json
 │  ├─ qwen-image-edit-2511/
 │  │  ├─ model.conf
 │  │  ├─ setup.sh
 │  │  └─ workflows/official.json
+│  ├─ archive/                 # 使わないモデル（保守対象外）
 │  ├─ ltx-2.3-uncensored-v1.4-q4/
 │  │  ├─ setup.sh
 │  │  ├─ download_models.py
 │  │  └─ model.conf
-│  └─ qwen-rapid-aio-v1-reference/
-│     └─ workflows/two-input-preview.json
 ├─ scripts/
 │  └─ setup_qwen_edit_model.sh
 ├─ local_tools/                # Windows側のバッチ起動・ComfyUI出力同期ツール
@@ -80,9 +63,9 @@ qwen_vast_sh/
 └─ README.md
 ```
 
-`qwen-rapid-aio-v1-reference` は、Qwen Rapid AIO v1向けの2入力参照workflowの保管場所であり、セットアップ対象ではない。モデル配布元とSHA-256が未定義で、SaveImageノードもないため、実行用workflowと混同しないこと。
+## Rapid v19 setupの処理（アーカイブ済み）
 
-## Rapid v19 setupの処理
+この節以降は、[models/archive/qwen-rapid-aio-nsfw-v19](models/archive/qwen-rapid-aio-nsfw-v19) に移したRapid v19の記録。現在は保守しておらず、記載中の `models/qwen-rapid-aio-nsfw-v19/` は存在しない。
 
 `models/qwen-rapid-aio-nsfw-v19/setup.sh` は次を行う。
 

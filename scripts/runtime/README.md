@@ -20,6 +20,12 @@ python /workspace/qwen_vast_sh/scripts/runtime/runtime_control.py unload
 python /workspace/qwen_vast_sh/scripts/runtime/runtime_control.py restart-gateway
 ```
 
+カスタムノードが実行中に取得する重み（VNCCSのSAM 3D Bodyなど）も `/workspace/ComfyUI/models` に保存する。以前の版でモデル別ComfyUIの中へ保存された重みは、次の起動時に共有側へ移す。同名のファイルが共有側にある場合は上書きせず残す。
+
+新しいPython環境のPyTorchは `torch-constraints.txt` の版に固定する。導入済みの環境は、入っている版を維持する。2511とRapid v23は各モデル独自の固定版を使う。
+
+Gatewayは `127.0.0.1` だけで待ち受けるため、外部からはVast.aiのTunnel、SSH転送、Saladの認証proxyを経由する。別サイトのページから送られたQueueなどの要求は拒否する。
+
 セットアップはワークスペース共通の `/workspace/.qwen-setup.lock` の `flock` を終了まで保持する。別モデルのsetupを同時に起動しても、後続は待機して順番に実行する。モデル別環境に加え、共有モデルの一時ファイル、workflow、`/workspace/bin/uv` への書き込みも保護する。起動した常駐ComfyUIとGatewayにはこのロックを引き継がせない。更新前から動いているsetupは共通ロックを持たないため、終了してから更新版を実行する。同時セットアップの排他と同時生成時のVRAM管理は別であり、モデル切り替え時は上記のアンロード手順を使う。
 
 追加モデルは専用の `runtime.json` と `setup.sh` を用意し、`runtime_prepare`、`runtime_clone_comfy`、`runtime_register`、`runtime_start`、`runtime_gateway_start` を呼ぶ。`runtime.json` にはモデルID、実行種別、ComfyUI固定コミット、依存、モデル保存先、カスタムノード、ワークフロー、GPU予約、退避方式、内部ポート、識別用シグネチャを記録する。

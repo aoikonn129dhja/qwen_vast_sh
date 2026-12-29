@@ -1,6 +1,6 @@
 # 2511 ポーズ編集：写真を背景へ自動表示
 
-`setup_pose_editor.sh` を実行すると、既存の OpenPose Studio を基にした `OpenPose Studio Reference` と、`2511-pose-reference-edit.json` が追加されます。既存の `2511-pose-estimate-edit.json` は変更しません。
+`setup_pose_editor.sh` を実行すると、既存の OpenPose Studio を基にした `OpenPose Studio Reference` と、`2511-骨格推定-関節編集-画像生成_名前保持.json` が追加されます。既存の `2511-pose-estimate-edit.json` は変更しません。
 
 このワークフローでは、ポーズ元画像を縮小した後、同じ画像を DWPose の推定入力とエディターの `reference_image` に接続しています。画像はエディターの背景表示にだけ使い、Qwen の画像入力には接続しません。Qwen の `image1` は人物画像、`image2` は編集済み骨格画像で、`image3` は未接続です。生成解像度の元画像も人物画像です。
 
@@ -17,4 +17,4 @@
 bash /workspace/qwen_vast_sh/models/qwen-image-edit-2511/setup_pose_editor.sh
 ```
 
-セットアップは OpenPose Studio の固定コミットに小さなパッチを適用します。固定コミットと異なる版や競合するローカル変更がある場合は中止します。新ノードを読み込むには 2511 用 ComfyUI バックエンドの再起動が必要です。
+セットアップは OpenPose Studio の固定コミットに小さなパッチを適用します。固定コミットと異なる版や競合するローカル変更がある場合は中止します。導入後、キューが空なら 2511 用 ComfyUI バックエンドを再起動して新ノードを読み込みます。実行中・待機中のジョブがある場合は再起動せずエラーで終了するため、完了後に再実行してください。

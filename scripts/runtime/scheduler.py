@@ -11,8 +11,11 @@ import json
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 from urllib.request import Request, urlopen
+
+from shared_models import share_models
 
 
 def managed_pid(model: dict) -> int | None:
@@ -56,10 +59,12 @@ class Scheduler:
 
     def load_registry(self) -> None:
         files = (self.root / "state" / "registered").glob("*.json")
-        self.models = {}
+        models = {}
         for file in files:
             data = json.loads(file.read_text(encoding="utf-8"))
-            self.models[data["model_id"]] = data
+            models[data["model_id"]] = data
+        # Replace at once: status() reads the registry from worker threads.
+        self.models = models
 
     def active_model(self) -> str | None:
         try:
@@ -78,6 +83,17 @@ class Scheduler:
     def clear_active(self, model_id: str) -> None:
         if self.active_model() == model_id:
             self.active_path.unlink(missing_ok=True)
+
+    def accepting(self, model_id: str) -> bool:
+        """Whether the backend listens, even if it is too busy to answer HTTP."""
+        model = self.models[model_id]
+        if managed_pid(model) is None:
+            return False
+        try:
+            with socket.create_connection(("127.0.0.1", model["port"]), timeout=1):
+                return True
+        except OSError:
+            return False
 
     def status(self, model_id: str) -> dict:
         model = self.models[model_id]
@@ -100,10 +116,14 @@ class Scheduler:
         if not model or model["runtime_type"] != "comfyui":
             raise ValueError(f"Unknown ComfyUI model: {model_id}")
         if managed_pid(model) is None:
+            shared_models = Path(model["shared_comfy_dir"]) / "models"
+            shared_models.mkdir(parents=True, exist_ok=True)
+            await asyncio.to_thread(share_models, Path(model["comfy_dir"]), shared_models)
             with open(model["log_file"], "ab") as log:
                 process = subprocess.Popen(
                     [model["python"], "main.py", "--listen", "127.0.0.1", "--port", str(model["port"]),
                      "--extra-model-paths-config", model["extra_model_paths"],
+                     "--models-directory", str(shared_models),
                      "--input-directory", str(Path(model["shared_comfy_dir"]) / "input"),
                      "--output-directory", str(Path(model["shared_comfy_dir"]) / "output"),
                      "--user-directory", str(Path(model["shared_comfy_dir"]) / "user")],
@@ -121,7 +141,7 @@ class Scheduler:
                     await asyncio.sleep(2)
             else:
                 raise RuntimeError(f"Backend failed to start; see {model['log_file']}")
-        else:
+        elif not await asyncio.to_thread(self.accepting, model_id):
             await asyncio.to_thread(api_json, model["port"], "/system_stats")
         self.set_active(model_id)
         return model

@@ -31,8 +31,14 @@ mkdir -p "$SHARED_COMFY_DIR/user/default/workflows"
 if [ ! -e "$SHARED_COMFY_DIR/user/default/workflows/$WORKFLOW_NAME" ]; then
     cp "$MODEL_DIR/workflows/$WORKFLOW_NAME" "$SHARED_COMFY_DIR/user/default/workflows/$WORKFLOW_NAME"
 fi
-WORKFLOW_NAME=2511-pose-reference-edit.json
+WORKFLOW_NAME='2511-骨格推定-関節編集-画像生成_名前保持.json'
 if [ ! -e "$SHARED_COMFY_DIR/user/default/workflows/$WORKFLOW_NAME" ]; then
     cp "$MODEL_DIR/workflows/$WORKFLOW_NAME" "$SHARED_COMFY_DIR/user/default/workflows/$WORKFLOW_NAME"
 fi
-printf '%s\n' 'Pose editor installed. Restart only the 2511 backend when its queue is idle.'
+# Keep DWPose weights outside the node checkout so that later repairs still work.
+runtime_share_models
+# Custom nodes are loaded only when ComfyUI starts.
+RUNTIME_PORT="$(runtime_port "$MODEL_DIR/runtime.json")"
+runtime_stop_idle "$RUNTIME_PORT"
+runtime_start "$RUNTIME_PORT"
+printf '%s\n' 'Pose editor installed and the 2511 backend was restarted.'

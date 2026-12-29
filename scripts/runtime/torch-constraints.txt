@@ -1,0 +1,6 @@
+# Default PyTorch for new model environments (PyPI Linux wheels, CUDA 13.2).
+# 2.16.0+cu132 is the build confirmed with Qwen Image 2.1 INT8 on a rented GPU.
+# Environments that already have PyTorch keep their installed version.
+torch==2.16.0
+torchvision==0.29.2
+torchaudio==2.11.1

@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -384,6 +385,8 @@ def main(salad: bool = False) -> int:
     csv_prefix = "salad" if salad else "vast"
     session_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     session_csvs: dict[Path, Path] = {}
+    missing: set[str] = set()
+    failed: set[str] = set()
     log(f"接続先: {url}\n保存先の親ディレクトリ: {OUTPUT_DIR}\n監視周期: {POLL_SECONDS}秒。終了: Ctrl+C")
     log(f"同期履歴: {state_file.name}")
     try:
@@ -405,15 +408,32 @@ def main(salad: bool = False) -> int:
                             old_record = state["done"].get(old_identity)
                             if isinstance(old_record, dict) and isinstance(old_record.get("image"), str):
                                 state["done"][identity] = {"file": old_record["image"]}
+                        if identity in missing:
+                            continue
                         if identity in state["done"]:
                             record = state["done"][identity]
                             if isinstance(record, dict) and isinstance(record.get("file", record.get("image")), str) and (OUTPUT_DIR / record.get("file", record.get("image"))).is_file():
                                 continue
                             del state["done"][identity]
                         qs = urllib.parse.urlencode({"filename": item["filename"], "subfolder": item.get("subfolder") or "", "type": "output"})
-                        data = fetch(f"{url}/view?{qs}", authorization)
+                        # One bad file must not keep the later files from being saved.
+                        try:
+                            data = fetch(f"{url}/view?{qs}", authorization)
+                        except urllib.error.HTTPError as exc:
+                            if exc.code in (401, 502, 503, 504):
+                                raise
+                            if exc.code in (404, 410):
+                                missing.add(identity)
+                                log(f"サーバーに存在しないため省略: {item['filename']}")
+                            elif identity not in failed:
+                                failed.add(identity)
+                                log(f"取得失敗。監視中に再試行します: {item['filename']}: {exc}")
+                            continue
                         if not data:
-                            raise ValueError("Empty media response")
+                            if identity not in failed:
+                                failed.add(identity)
+                                log(f"内容が空のため監視中に再試行します: {item['filename']}")
+                            continue
                         directory = image_directory(workflow, datetime.now())
                         dest = candidate_name(str(prompt_id), item, directory)
                         session_csv = session_csvs.get(directory)

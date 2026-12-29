@@ -29,8 +29,6 @@ mkdir -p "$WORKSPACE"
 log 'GPUとディスクを確認'
 nvidia-smi || die 'NVIDIA GPUを検出できません。'
 df -h "$WORKSPACE"
-FREE_KB="$(df -Pk "$WORKSPACE" | awk 'NR==2 {print $4}')"
-[ "$FREE_KB" -ge 25000000 ] || die '空きディスクが25GB未満です。追加ファイルを配置する余裕がありません。'
 
 GGUF_REVISION="6b34e59458d3eb7ba6a6f86a116aed5253dc02c3"
 GGUF_BASE="https://huggingface.co/abenzerps/Qwen-Image-2.1-Uncensored-GGUF/resolve/$GGUF_REVISION"
@@ -43,13 +41,14 @@ log 'ComfyUIを準備（既存インストールは変更しない）'
 runtime_clone_comfy "$MODEL_DIR/runtime.json"
 
 log 'ComfyUI依存を導入'
-"$PYTHON" -m pip install -r "$COMFY_DIR/requirements.txt"
+TORCH_CONSTRAINTS="$(runtime_torch_constraints)"
+"$PYTHON" -m pip install -c "$TORCH_CONSTRAINTS" -r "$COMFY_DIR/requirements.txt"
 
 log 'GGUFノードを準備'
 mkdir -p "$COMFY_DIR/custom_nodes"
 runtime_clone_node "$GGUF_NODE_REPO" "373048b8403a7820620065210a691263d4da0a61" "$GGUF_NODE_DIR"
 if [ -f "$GGUF_NODE_DIR/requirements.txt" ]; then
-    "$PYTHON" -m pip install -r "$GGUF_NODE_DIR/requirements.txt"
+    "$PYTHON" -m pip install -c "$TORCH_CONSTRAINTS" -r "$GGUF_NODE_DIR/requirements.txt"
 fi
 
 # 固定コミットと既知のSHA-256でモデルを検証する。

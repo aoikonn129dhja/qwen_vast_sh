@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+import urllib.error
 from datetime import datetime
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -171,6 +172,41 @@ class SyncHistoryTests(unittest.TestCase):
             rows = list(csv.DictReader(file))
         self.assertEqual(rows[0]['media_type'], 'video')
         self.assertEqual(rows[0]['local_image'], '')
+
+    def sync_with_errors(self, code, cycles=3):
+        names = ("gone.png", "later.png")
+        history = {"job": {"outputs": {"1": {"images": [
+            {"filename": name, "type": "output"} for name in names]}}, "prompt": [0, "job", {}]}}
+        requests = []
+
+        def fetch(url, authorization):
+            if "/history?" in url:
+                return json.dumps(history).encode()
+            requests.append(url)
+            if "gone.png" in url:
+                raise urllib.error.HTTPError(url, code, "error", {}, None)
+            return b"image"
+
+        output = io.StringIO()
+        with patch.object(sync, "OUTPUT_DIR", self.directory), \
+                patch("builtins.input", side_effect=["http://127.0.0.1:18188", ""]), \
+                patch.object(sync, "fetch", side_effect=fetch), \
+                patch.object(sync.time, "sleep", side_effect=[None] * (cycles - 1) + [KeyboardInterrupt]), \
+                redirect_stdout(output):
+            self.assertEqual(sync.main(), 0)
+        gone = sum("gone.png" in url for url in requests)
+        state = json.loads((self.directory / ".vast_comfy_sync_state.json").read_text())
+        return gone, len(list(self.directory.rglob("*later*.png"))), len(state["done"]), output.getvalue()
+
+    def test_deleted_file_does_not_block_later_files(self):
+        gone, saved, done, output = self.sync_with_errors(404)
+        self.assertEqual((gone, saved, done), (1, 1, 1))
+        self.assertEqual(output.count("gone.png"), 1)
+
+    def test_failing_file_is_retried_without_blocking_or_repeated_messages(self):
+        gone, saved, done, output = self.sync_with_errors(500)
+        self.assertEqual((gone, saved, done), (3, 1, 1))
+        self.assertEqual(output.count("gone.png"), 1)
 
     def test_salad_reuses_image_history_and_downloads_video(self):
         image = {"filename": "saved.png", "type": "output"}

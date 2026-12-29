@@ -372,7 +372,7 @@ echo "  $VAE_PATH"
 echo "Lightning LoRA:"
 echo "  $LORA_PATH"
 echo "Filename image nodes:"
-echo "  $FILENAME_NODE_DIR"
+echo "  $COMFY_DIR/custom_nodes/ComfyUI-LoadImageWithFilename"
 echo "Workflow:"
 echo "  $WORKFLOW_PATH"
 echo

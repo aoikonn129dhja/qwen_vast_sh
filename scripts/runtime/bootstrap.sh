@@ -59,7 +59,7 @@ runtime_link_data() {
     for name in models input output user; do
         mkdir -p "$SHARED_COMFY_DIR/$name"
     done
-    "$PYTHON" - "$SHARED_COMFY_DIR" "$RUNTIME_INSTANCE/extra_model_paths.yaml" <<'PY'
+    "$PYTHON" - "$SHARED_COMFY_DIR" "$RUNTIME_INSTANCE/extra_model_paths.yaml" "$COMFY_DIR" <<'PY'
 from pathlib import Path
 import sys
 
@@ -75,6 +75,8 @@ categories = (
 )
 content = 'qwen_runtime:\n  base_path: ' + str(base) + '\n  is_default: true\n'
 content += ''.join(f'  {category}: models/{category}\n' for category in categories)
+# --models-directory hides the configs shipped with ComfyUI; keep them listed.
+content += 'comfyui_code:\n  base_path: ' + sys.argv[3] + '\n  configs: models/configs\n'
 temporary = destination.with_suffix('.tmp')
 temporary.write_text(content, encoding='utf-8')
 temporary.replace(destination)
@@ -90,6 +92,11 @@ PY
     else
         ln -s "$extension_source" "$extension_target"
     fi
+}
+
+# Move weights that a custom node saved inside the instance to the shared folder.
+runtime_share_models() {
+    "$PYTHON" "$(dirname -- "${BASH_SOURCE[0]}")/shared_models.py" "$COMFY_DIR" "$SHARED_COMFY_DIR/models"
 }
 
 runtime_clone_comfy() {
@@ -113,6 +120,7 @@ PY
     fi
     if [ -e "$COMFY_DIR" ] && [ "$current" != "$commit" ]; then
         local embedded_model
+        runtime_share_models || return 1
         embedded_model="$(find "$COMFY_DIR" -type f \( -iname '*.safetensors' -o -iname '*.gguf' -o -iname '*.ckpt' -o -iname '*.pt' -o -iname '*.pth' -o -iname '*.onnx' \) -print -quit)" || return 1
         [ -z "$embedded_model" ] || runtime_die "Model file inside ComfyUI instance; refusing automatic repair: $embedded_model" || return 1
         port="$(runtime_port "$config")" || return 1
@@ -177,6 +185,7 @@ runtime_clone_node() {
     fi
     if [ -e "$destination" ] || [ -L "$destination" ]; then
         local embedded_model
+        runtime_share_models || return 1
         embedded_model="$(find "$destination" -type f \( -iname '*.safetensors' -o -iname '*.gguf' -o -iname '*.ckpt' -o -iname '*.pt' -o -iname '*.pth' -o -iname '*.onnx' \) -print -quit)" || return 1
         [ -z "$embedded_model" ] || runtime_die "Model file inside custom node; refusing automatic repair: $embedded_model" || return 1
         backup="$(runtime_backup_path "$(basename -- "$destination")")"
@@ -199,6 +208,26 @@ runtime_uv_install_requirements() {
     "$uv" pip install --python "$python" "${options[@]}" -r "$requirements"
 }
 
+# Print a constraints file that keeps an installed PyTorch, or pins the default
+# version when the environment is new.
+runtime_torch_constraints() {
+    local destination="$RUNTIME_INSTANCE/torch-constraints.txt"
+    "$PYTHON" - "$(dirname -- "${BASH_SOURCE[0]}")/torch-constraints.txt" > "$destination.tmp" <<'PY' || return 1
+from importlib.metadata import PackageNotFoundError, version
+import sys
+for line in open(sys.argv[1], encoding='utf-8'):
+    if line.startswith('#'):
+        continue
+    name, default = line.strip().split('==')
+    try:
+        print(f'{name}=={version(name)}')
+    except PackageNotFoundError:
+        print(f'{name}=={default}')
+PY
+    mv -f -- "$destination.tmp" "$destination" || return 1
+    printf '%s\n' "$destination"
+}
+
 runtime_pid_valid() {
     local pid="$1" port="$2" command_line cwd
     [[ "$pid" =~ ^[0-9]+$ ]] && [ -r "/proc/$pid/cmdline" ] || return 1
@@ -217,6 +246,29 @@ print(port)
 PY
 }
 
+# Stop the managed backend so that new custom nodes are loaded on the next start.
+# Never interrupt queued or running work.
+runtime_stop_idle() {
+    local port="$1" pid
+    [ -s "$RUNTIME_PID_FILE" ] || return 0
+    read -r pid < "$RUNTIME_PID_FILE"
+    runtime_pid_valid "$pid" "$port" || return 0
+    "$PYTHON" - "$port" <<'PY' || return 1
+import json, sys, urllib.request
+with urllib.request.urlopen(f'http://127.0.0.1:{sys.argv[1]}/queue', timeout=5) as response:
+    queue = json.load(response)
+if queue.get('queue_running') or queue.get('queue_pending'):
+    raise SystemExit('ERROR: ComfyUI has queued or running work. Wait for it to finish, then run setup again to load the new nodes.')
+PY
+    printf 'Restarting the ComfyUI backend to load custom nodes.\n'
+    kill "$pid" || return 1
+    for _ in $(seq 1 30); do
+        runtime_pid_valid "$pid" "$port" || return 0
+        sleep 1
+    done
+    runtime_die 'ComfyUI backend did not stop after SIGTERM.'
+}
+
 runtime_start() {
     local port="$1" pid
     [[ "$port" =~ ^[0-9]+$ ]] && ((port >= 1024 && port <= 65535)) || runtime_die 'Invalid internal port.' || return 1
@@ -231,8 +283,10 @@ PY
             runtime_die "Managed process is alive but internal port $port does not respond" || return 1
         fi
     fi
+    runtime_share_models || return 1
     (exec {RUNTIME_SETUP_LOCK}>&-; cd "$COMFY_DIR"; nohup "$PYTHON" main.py --listen 127.0.0.1 --port "$port" \
         --extra-model-paths-config "$RUNTIME_INSTANCE/extra_model_paths.yaml" \
+        --models-directory "$SHARED_COMFY_DIR/models" \
         --input-directory "$SHARED_COMFY_DIR/input" \
         --output-directory "$SHARED_COMFY_DIR/output" \
         --user-directory "$SHARED_COMFY_DIR/user" \
