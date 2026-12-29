@@ -21,6 +21,7 @@ bash /workspace/qwen_vast_sh/models/qwen-image-2.1-int8-lightning/setup.sh
 - VNCCS Pose Studioでポーズを編集し、実行する。
 - この構成ではノードを直接導入するので、ComfyUI Managerは不要。
 - 以前のセットアップにGUIノードだけを追加する場合は `setup_vnccs_gui.sh` を実行し、キューが空のときにQwen Image 2.1のバックエンドを再起動する。
+- `torch.jit.load` がないPyTorch（2.16.0+cu132で確認）でも画像Importが動くよう、`setup_vnccs_gui.sh` がVNCCSのSAM 3D Bodyへ互換パッチを当てる。セットアップを再実行してもパッチは維持される。
 
 ## 実行（Vast.ai / SaladCloud内）
 

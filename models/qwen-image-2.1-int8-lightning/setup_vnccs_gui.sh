@@ -13,8 +13,13 @@ fi
     echo 'ERROR: Set up the Qwen Image 2.1 runtime first.' >&2
     exit 1
 }
+# PyTorch 2.16 has no torch.jit.load. Undo our own patch first so that
+# runtime_clone_node still recognizes an intact checkout, then apply it again.
+VNCCS_DIR="$COMFY_DIR/custom_nodes/ComfyUI_VNCCS_Utils"
+"$PYTHON" "$MODEL_DIR/scripts/patch_vnccs_sam3d.py" revert "$VNCCS_DIR"
 runtime_clone_node https://github.com/AHEKOT/ComfyUI_VNCCS_Utils.git \
-    334eee549fba5025b97c4e0a6123b2b68a46f0fc "$COMFY_DIR/custom_nodes/ComfyUI_VNCCS_Utils"
+    334eee549fba5025b97c4e0a6123b2b68a46f0fc "$VNCCS_DIR"
+"$PYTHON" "$MODEL_DIR/scripts/patch_vnccs_sam3d.py" apply "$VNCCS_DIR"
 runtime_clone_node https://github.com/rgthree/rgthree-comfy.git \
     bc48c6aaeca87bedbc14245d89f9bc6be37a630e "$COMFY_DIR/custom_nodes/rgthree-comfy"
 # Keep the working CUDA/PyTorch stack while resolving optional node dependencies.

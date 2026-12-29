@@ -1,32 +1,5 @@
 # Vast.ai・SaladCloud モデル利用手順書
 
-## 新しいインスタンスでの共通手順
-
-1. Vast.ai では GPU インスタンスを RENT、SaladCloud では共通イメージの Container Group を Run し、SSH 接続コマンドを取得する。
-2. SSH で接続し、リモート端末からリポジトリを取得する。新規環境では次を実行する。
-
-   ```bash
-   git clone https://github.com/aoikonn129dhja/qwen_vast_sh.git /workspace/qwen_vast_sh
-   ```
-
-   すでに `/workspace/qwen_vast_sh` がある環境では、未コミットの変更を確認してから更新する。
-
-   ```bash
-   git -C /workspace/qwen_vast_sh status --short
-   git -C /workspace/qwen_vast_sh pull --ff-only origin main
-   ```
-
-3. Vast.ai では選んだモデルの `/workspace/qwen_vast_sh/models/<モデルID>/setup.sh` を実行する。SaladCloud では `bash /opt/salad/select_model.sh <モデルID>` を実行する。モデル本体はセットアップ処理が取得する。
-4. モデルのダウンロード、SHA-256 検証、セットアップの進捗と結果はSSH端末で確認する。コードはSCPで転送せず、リモートでclone・更新したリポジトリからセットアップする。
-
-SaladCloud では LightWan 2.2 A14B を選べない。SaladCloud のセットアップが完了したら `Model setup complete` と表示されることを確認する。SSH単発コマンドでは成功時にも終了コード `1` を返す場合があるため、終了コードだけで判断しない。
-
-各ComfyUIモデルの `setup.sh` を直接実行した場合も、共通ランタイムがGatewayの応答確認後にSaladの完了ファイルを記録し、認証プロキシを起動できるようにする。ComfyUI本体が内部で動作しているのに公開URLが503になる場合は、`/workspace/.salad-setup-ready` の欠落も確認する。認証情報なしの公開URLへのアクセスが401を返すのは正常。
-
-既存のモデルファイルは毎回 SHA-256 を計算し、一致すれば再利用する。不一致ならファイルを残して停止する。未取得モデルがある場合は Hugging Face から最大 8 MiB を試験取得し、既定の 10 MiB/s 未満なら警告して続行を確認する。速度測定に失敗した場合は警告して取得を続ける。SaladCloud は再配置でコンテナのローカルストレージが消える場合があり、その場合はモデルの再取得が必要になる。
-
-以下にVast.aiとSaladCloudのプロバイダー別手順を記載する。どちらもリモート端末でリポジトリを `git clone` または `git pull` し、モデルのセットアップを実行する。
-
 ## 1. Vast.ai を手動でセットアップする場合
 
 [Vast.aiのダッシュボード](https://cloud.vast.ai/)
@@ -71,6 +44,7 @@ cd /workspace/qwen_vast_sh/models/ltx-2.3-uncensored-v1.4-q4 && bash setup.sh
 # Wan2.2 TI2V 5B Turbo
 cd /workspace/qwen_vast_sh/models/wan2.2-ti2v-5b-turbo && bash setup.sh
 
+# 推し
 # qwen-image-2.1-int8-lightning
 cd /workspace/qwen_vast_sh/models/qwen-image-2.1-int8-lightning && bash setup.sh
 ```
