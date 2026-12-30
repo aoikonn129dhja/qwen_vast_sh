@@ -26,6 +26,17 @@ export function droppedImages(event) {
     return [...event.dataTransfer.files].filter((file) => file.type.startsWith("image/"));
 }
 
+// スクリーンショットなどは必ずimage.pngという名前で渡されるので、日時の名前に変える。
+// 末尾の「 (番号)」は、保存した画像の名前を整えるスクリプトが必要とする形式。
+export function pastedImages(files, now = new Date()) {
+    const two = (value) => String(value).padStart(2, "0");
+    const date = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}`;
+    const time = `${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+    return [...files].filter((file) => file.type.startsWith("image/")).map((file, index) => (
+        file.name === "image.png" ? new File([file], `paste-${date}-${time} (${index + 1}).png`, { type: file.type }) : file
+    ));
+}
+
 // 一括生成の進捗を数える。通知の回数ではなくサーバーのキューと履歴から求めるので、
 // 接続が途切れて通知を取りこぼしても、次の更新で正しい件数に戻る。
 // getQueue: キューに残っているIDの配列 / getResult: 履歴の結果（履歴に無ければnull）

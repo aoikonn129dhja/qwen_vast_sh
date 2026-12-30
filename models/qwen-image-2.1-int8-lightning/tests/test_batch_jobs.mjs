@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../custom_nodes/ComfyUI-QwenBatchInput/web/batch_jobs.js", import.meta.url));
-const { attachJobValue, buildJobs, createProgress, droppedImages, hasFiles, installBatchQueue } =
+const { attachJobValue, buildJobs, createProgress, droppedImages, hasFiles, installBatchQueue, pastedImages } =
     await import(`data:text/javascript;base64,${source.toString("base64")}`);
 
 const state = (images, rows) => ({
@@ -174,4 +174,15 @@ test("every dropped image is taken and other files are ignored", () => {
     assert.deepEqual(droppedImages(event).map(({ name }) => name), ["a.png", "c.jpg"]);
     assert.equal(hasFiles({ dataTransfer: { types: ["text/plain"], files: [] } }), false);
     assert.equal(hasFiles({}), false);
+});
+
+test("pasted screenshots get a unique name and copied files keep theirs", async () => {
+    const files = [
+        new File(["x"], "image.png", { type: "image/png" }), new File(["y"], "riri41 (1).jpg", { type: "image/jpeg" }),
+        new File(["z"], "note.txt", { type: "text/plain" }),
+    ];
+    const images = pastedImages(files, new Date(2026, 0, 2, 3, 4, 5));
+    assert.deepEqual(images.map(({ name }) => name), ["paste-20260102-030405 (1).png", "riri41 (1).jpg"]);
+    assert.equal(images[0].type, "image/png");
+    assert.equal(await images[0].text(), "x");
 });

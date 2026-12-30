@@ -1,6 +1,8 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { attachJobValue, buildJobs, createProgress, droppedImages, hasFiles, installBatchQueue } from "./batch_jobs.js";
+import {
+    attachJobValue, buildJobs, createProgress, droppedImages, hasFiles, installBatchQueue, pastedImages,
+} from "./batch_jobs.js";
 
 const NODE_TYPE = "QwenBatchInput";
 const UPLOAD_FOLDER = "qwen_batch";
@@ -143,16 +145,16 @@ function createWidget(node, inputName) {
         addFiles(files);
     };
 
+    const waiting = [];
     async function addFiles(files) {
-        if (!files.length) return;
-        if (widget.uploading) {
-            notify("前の画像のアップロードが終わってから追加してください");
-            return;
-        }
+        waiting.push(...files);
+        // アップロード中に追加された分は、実行中のループが続けて処理する。
+        if (widget.uploading || !waiting.length) return;
         widget.uploading = true;
         const failed = [];
-        for (const [index, file] of files.entries()) {
-            status.textContent = `アップロード中 ${index + 1} / ${files.length}`;
+        while (waiting.length) {
+            status.textContent = `アップロード中 残り${waiting.length}枚`;
+            const file = waiting.shift();
             try {
                 const image = await upload(file);
                 if (!state.images.some((item) => item.file === image.file)) state.images.push(image);
@@ -165,6 +167,8 @@ function createWidget(node, inputName) {
         render();
         if (failed.length) notify(`アップロードできませんでした: ${failed.join(", ")}`);
     }
+
+    widget.addFiles = addFiles;
 
     function dropFiles(event) {
         const files = droppedImages(event);
@@ -253,7 +257,7 @@ function createWidget(node, inputName) {
                 status,
             ]),
             element("div", { className: "qwen-batch-images" }, images.length ? images.map(renderImage) : [
-                element("div", { className: "qwen-batch-hint", textContent: "ここに画像をドラッグ＆ドロップ（複数可）" }),
+                element("div", { className: "qwen-batch-hint", textContent: "ここに画像をドラッグ＆ドロップ（複数可）／ Ctrl + V で貼り付け" }),
             ]),
             element("div", { className: "qwen-batch-row" },
                 ["有効", "プロンプト", ""].map((textContent) => element("span", { textContent }))),
@@ -281,6 +285,27 @@ function findWidgets(graph = app.rootGraph ?? app.graph) {
     });
 }
 
+// 画像の貼り付けを、ノードを選択していなくても受け取る。
+// ComfyUI本体の処理（Load Imageノードの新規作成）より先に動かすため、captureで登録する。
+function pasteImages(event) {
+    const images = pastedImages(event.clipboardData?.files ?? []);
+    if (!images.length) return;
+    const field = event.target instanceof Element && event.target.closest("input, textarea, [contenteditable=true]");
+    if (field) {
+        // 文字も含む場合は、文字の貼り付けを優先する。
+        const hasText = event.clipboardData.types.includes("text/plain");
+        if (!field.closest(".qwen-batch") || hasText) return;
+    }
+    // Load Imageなど、画像を受け取れる別のノードを選択中なら、そちらに任せる。
+    const selected = app.canvas?.current_node;
+    if (selected?.is_selected && (selected.pasteFile || selected.pasteFiles)) return;
+    const widgets = findWidgets();
+    if (widgets.length !== 1) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    widgets[0].addFiles(images);
+}
+
 app.registerExtension({
     name: "qwen.batch-input",
     getCustomWidgets: () => ({ QWEN_BATCH_JOB: createWidget }),
@@ -288,5 +313,6 @@ app.registerExtension({
         document.head.append(element("style", { textContent: CSS }));
         installBatchQueue(app, findWidgets, notify, progress);
         trackPrompts();
+        document.addEventListener("paste", pasteImages, { capture: true });
     },
 });
