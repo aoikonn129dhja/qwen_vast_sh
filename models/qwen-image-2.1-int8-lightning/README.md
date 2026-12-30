@@ -25,7 +25,7 @@ bash /workspace/qwen_vast_sh/models/qwen-image-2.1-int8-lightning/setup.sh
 
 ## 複数画像 x 複数プロンプトの一括生成
 
-[一括生成ワークフロー](workflows/Qwen-Image-2.1-NSFWLora-一括生成.json)は、`Qwen-Image-2.1-NSFWLora.json` の画像入力を自作ノード「一括生成の入力」に置き換えたもの。
+[一括生成ワークフロー](workflows/一括生成Qwen-Image-2.1-NSFWLora.json)は、`Qwen-Image-2.1-NSFWLora.json` の画像入力を自作ノード「一括生成の入力」に置き換えたもの。
 
 - 「画像を選択（複数可）」で複数の画像を選び、表にプロンプトを入れて「実行」を1回押す。画像10枚とプロンプト3件なら30件がキューに入る。
 - 1件ずつ独立したジョブになるため、1件が失敗しても残りは続く。保存名は `元の名前_00001_.png`。
@@ -36,6 +36,8 @@ bash /workspace/qwen_vast_sh/models/qwen-image-2.1-int8-lightning/setup.sh
 ```bash
 bash /workspace/qwen_vast_sh/models/qwen-image-2.1-int8-lightning/setup_batch_input.sh
 ```
+
+ポーズスタジオ用のワークフローを一括生成版にする場合は、JSONのあるフォルダで [convert_pose_to_batch.py](../../local_tools/convert_pose_to_batch.py) を実行する。フォルダ内の該当JSONをすべて上書きする。
 
 ## 実行（Vast.ai / SaladCloud内）
 

@@ -58,7 +58,7 @@ class NodeTests(unittest.TestCase):
 
 class WorkflowTests(unittest.TestCase):
     def test_links_are_consistent(self):
-        path = MODEL_DIR / "workflows/Qwen-Image-2.1-NSFWLora-一括生成.json"
+        path = MODEL_DIR / "workflows/一括生成Qwen-Image-2.1-NSFWLora.json"
         workflow = json.loads(path.read_text(encoding="utf-8"))
         nodes = {node["id"]: node for node in workflow["nodes"]}
         links = {link[0]: link for link in workflow["links"]}
