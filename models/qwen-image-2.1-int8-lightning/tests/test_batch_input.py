@@ -26,7 +26,7 @@ spec.loader.exec_module(batch)
 
 
 def job(**changes):
-    return {"image": "a.png", "image_name": "photo 01.png", "prompt": "edit", "prompt_name": "A", **changes}
+    return {"image": "a.png", "image_name": "photo 01.png", "prompt": "edit", **changes}
 
 
 class NodeTests(unittest.TestCase):
@@ -39,7 +39,7 @@ class NodeTests(unittest.TestCase):
         self.assertIs(batch.QwenBatchInput.VALIDATE_INPUTS(job()), True)
         pixels, prompt, filename = batch.QwenBatchInput().load(job())
         self.assertEqual(pixels.shape, (1, 4, 6, 3))
-        self.assertEqual((prompt, filename), ("edit", "photo 01_A"))
+        self.assertEqual((prompt, filename), ("edit", "photo 01"))
 
     def test_exif_rotation_is_applied(self):
         exif = Image.Exif()
@@ -52,7 +52,8 @@ class NodeTests(unittest.TestCase):
             self.assertIsInstance(batch.QwenBatchInput.VALIDATE_INPUTS(value), str)
 
     def test_output_name_is_safe_for_save_image(self):
-        self.assertEqual(batch.output_name("a.b.png", "x/y%z"), "a.b_x_y_z")
+        self.assertEqual(batch.output_name("a.b/y%z.png"), "a.b_y_z")
+        self.assertEqual(batch.output_name("riri41 (1).jpg"), "riri41 (1)")
 
 
 class WorkflowTests(unittest.TestCase):

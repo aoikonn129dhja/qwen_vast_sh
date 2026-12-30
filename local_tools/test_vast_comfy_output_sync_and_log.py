@@ -269,7 +269,7 @@ class OutputDirectoryTests(unittest.TestCase):
             "484": {"class_type": "TextEncodeQwenImage21", "inputs": {"prompt": ["518", 1]}},
             "518": {"class_type": "QwenBatchInput", "inputs": {"job": {
                 "image": "qwen_batch/photo.png", "image_name": "photo.png",
-                "prompt": "edit", "prompt_name": "A"}}},
+                "prompt": "edit"}}},
         }
         fields = sync.workflow_fields(workflow)
         self.assertEqual(fields["positive_prompt"], "edit")

@@ -627,10 +627,10 @@
         "Node name for S&R": "QwenBatchInput"
       },
       "widgets_values": [
-        "{\"images\":[],\"prompts\":[{\"enabled\":true,\"name\":\"A\",\"text\":\"Please maintain the facial features and ensure it remains the same person.\"}]}"
+        "{\"images\":[],\"prompts\":[{\"enabled\":true,\"text\":\"Please maintain the facial features and ensure it remains the same person.\"}]}"
       ],
       "widgets_values_named": {
-        "job": "{\"images\":[],\"prompts\":[{\"enabled\":true,\"name\":\"A\",\"text\":\"Please maintain the facial features and ensure it remains the same person.\"}]}"
+        "job": "{\"images\":[],\"prompts\":[{\"enabled\":true,\"text\":\"Please maintain the facial features and ensure it remains the same person.\"}]}"
       }
     },
     {

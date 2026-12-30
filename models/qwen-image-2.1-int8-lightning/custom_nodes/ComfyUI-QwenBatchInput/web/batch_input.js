@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { attachJobValue, buildJobs, defaultName, installBatchQueue } from "./batch_jobs.js";
+import { attachJobValue, buildJobs, createProgress, installBatchQueue } from "./batch_jobs.js";
 
 const NODE_TYPE = "QwenBatchInput";
 const UPLOAD_FOLDER = "qwen_batch";
@@ -10,7 +10,7 @@ const CSS = `
   overflow:auto; padding:8px; font:13px sans-serif; color:var(--input-text,#ddd); }
 .qwen-batch button { padding:6px 10px; cursor:pointer; color:inherit; border-radius:4px;
   background:var(--comfy-input-bg,#222); border:1px solid var(--border-color,#4e4e4e); }
-.qwen-batch input[type=text], .qwen-batch textarea { box-sizing:border-box; width:100%; padding:6px;
+.qwen-batch textarea { box-sizing:border-box; width:100%; padding:6px;
   font:inherit; color:inherit; background:var(--comfy-input-bg,#222);
   border:1px solid var(--border-color,#4e4e4e); border-radius:4px; }
 .qwen-batch textarea { min-height:84px; resize:vertical; }
@@ -21,10 +21,12 @@ const CSS = `
 .qwen-batch-image img { display:block; width:100%; height:96px; object-fit:contain; }
 .qwen-batch-image span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
 .qwen-batch-image button { position:absolute; top:2px; right:2px; padding:1px 6px; }
-.qwen-batch-row { display:grid; grid-template-columns:36px 90px 1fr 34px; gap:6px; align-items:start; }
+.qwen-batch-row { display:grid; grid-template-columns:36px 1fr 34px; gap:6px; align-items:start; }
 .qwen-batch-row.off { opacity:.5; }
 .qwen-batch-row input[type=checkbox] { width:18px; height:18px; margin:6px auto; }
 .qwen-batch-total { font-weight:bold; }
+.qwen-batch-progress { flex-shrink:0; font-size:15px; font-weight:bold; }
+.qwen-batch-progress progress { display:block; width:100%; height:12px; margin-top:4px; }
 `;
 
 function element(tag, properties = {}, children = []) {
@@ -58,13 +60,53 @@ async function upload(file) {
     return { file: saved.subfolder ? `${saved.subfolder}/${saved.name}` : saved.name, name: file.name };
 }
 
+async function getJson(path) {
+    const response = await api.fetchApi(path, { cache: "no-store" });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return response.json();
+}
+
+// ワークフローのタブを切り替えるとノードは作り直されるため、進捗はノードの外で持つ。
+const progressViews = new Set();
+const progress = createProgress({
+    getQueue: async () => {
+        const queue = await getJson("/queue");
+        return [...queue.queue_running, ...queue.queue_pending].map((item) => item[1]);
+    },
+    getResult: async (id) => (await getJson(`/history/${id}`))[id]?.status?.status_str ?? null,
+    onChange: () => progressViews.forEach(renderProgress),
+});
+
+function renderProgress(view) {
+    const { total, done, failed } = progress.value;
+    view.hidden = !total;
+    if (!total) return;
+    const failure = failed ? ` / 失敗・中止 ${failed}枚` : "";
+    view.replaceChildren(
+        `進捗: ${done}/${total} 枚完了（${Math.floor((done / total) * 100)}%）${failure}`,
+        element("progress", { max: total, value: done + failed }),
+    );
+}
+
+function trackPrompts() {
+    const original = api.queuePrompt;
+    api.queuePrompt = async function (number, data, ...rest) {
+        const response = await original.call(api, number, data, ...rest);
+        const isBatch = Object.values(data.output).some((node) => node.class_type === NODE_TYPE);
+        if (isBatch && response.prompt_id) progress.add(response.prompt_id);
+        return response;
+    };
+    api.addEventListener("status", () => progress.refresh());
+    api.addEventListener("reconnected", () => progress.refresh());
+}
+
 function createWidget(node, inputName) {
     const root = element("div", { className: "qwen-batch" });
     // スクロール操作でキャンバスが拡大縮小しないようにする。
     root.addEventListener("wheel", (event) => event.stopPropagation());
 
     // addDOMWidgetの処理中にも値が読まれるため、widgetより先に用意する。
-    let state = { images: [], prompts: [{ enabled: true, name: "A", text: "" }] };
+    let state = { images: [], prompts: [{ enabled: true, text: "" }] };
     const widget = node.addDOMWidget(inputName, "QWEN_BATCH_JOB", root, {
         getValue: () => JSON.stringify(state),
         setValue: (value) => {
@@ -78,6 +120,15 @@ function createWidget(node, inputName) {
     });
     Object.defineProperty(widget, "state", { get: () => state });
     attachJobValue(widget);
+
+    const progressView = element("div", { className: "qwen-batch-progress" });
+    progressViews.add(progressView);
+    const { onRemove } = widget;
+    widget.onRemove = () => {
+        progressViews.delete(progressView);
+        onRemove?.call(widget);
+    };
+    renderProgress(progressView);
 
     const total = element("div", { className: "qwen-batch-total" });
     const status = element("span");
@@ -133,16 +184,12 @@ function createWidget(node, inputName) {
                     updateTotal();
                 },
             }),
-            element("input", {
-                type: "text", value: row.name, placeholder: defaultName(index), title: "ファイル名に付く名前",
-                oninput: (event) => { row.name = event.target.value; updateTotal(); },
-            }),
             element("textarea", {
                 value: row.text, placeholder: "プロンプト",
                 oninput: (event) => { row.text = event.target.value; updateTotal(); },
             }),
             element("button", {
-                type: "button", textContent: "×", title: "この行を削除",
+                type: "button", textContent: "×", title: "このプロンプトを削除",
                 onclick: () => { state.prompts.splice(index, 1); render(); },
             }),
         );
@@ -153,6 +200,7 @@ function createWidget(node, inputName) {
         const { images, prompts } = state;
         root.replaceChildren(
             picker,
+            progressView,
             element("div", { className: "qwen-batch-bar" }, [
                 element("button", { type: "button", textContent: "画像を選択（複数可）", onclick: () => picker.click() }),
                 element("button", {
@@ -163,15 +211,12 @@ function createWidget(node, inputName) {
             ]),
             element("div", { className: "qwen-batch-images" }, images.map(renderImage)),
             element("div", { className: "qwen-batch-row" },
-                ["有効", "名前", "プロンプト", ""].map((textContent) => element("span", { textContent }))),
+                ["有効", "プロンプト", ""].map((textContent) => element("span", { textContent }))),
             ...prompts.map(renderRow),
             element("button", {
-                type: "button", textContent: "+ 行を追加",
+                type: "button", textContent: "+ プロンプトを追加",
                 onclick: () => {
-                    const used = new Set(prompts.map((row) => row.name));
-                    let index = 0;
-                    while (used.has(defaultName(index))) index += 1;
-                    prompts.push({ enabled: true, name: defaultName(index), text: "" });
+                    prompts.push({ enabled: true, text: "" });
                     render();
                 },
             }),
@@ -196,6 +241,7 @@ app.registerExtension({
     getCustomWidgets: () => ({ QWEN_BATCH_JOB: createWidget }),
     setup() {
         document.head.append(element("style", { textContent: CSS }));
-        installBatchQueue(app, findWidgets, notify);
+        installBatchQueue(app, findWidgets, notify, progress);
+        trackPrompts();
     },
 });

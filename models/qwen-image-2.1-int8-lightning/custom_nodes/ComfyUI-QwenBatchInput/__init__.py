@@ -14,11 +14,11 @@ import torch
 from PIL import Image, ImageOps
 
 
-def output_name(image_name, prompt_name):
-    """SaveImage の filename_prefix に渡せる「元の名前_プロンプト名」を返す。"""
+def output_name(image_name):
+    """SaveImage の filename_prefix に渡せる、拡張子なしの元の名前を返す。"""
     stem = os.path.splitext(image_name)[0]
     # % は SaveImage の置換記号、/ はサブフォルダとして解釈されるため置き換える。
-    return re.sub(r'[<>:"/\\|?*%\x00-\x1f]', "_", f"{stem}_{prompt_name}").strip(" .")
+    return re.sub(r'[<>:"/\\|?*%\x00-\x1f]', "_", stem).strip(" .")
 
 
 class QwenBatchInput:
@@ -34,7 +34,7 @@ class QwenBatchInput:
 
     @classmethod
     def VALIDATE_INPUTS(cls, job):
-        keys = ("image", "image_name", "prompt", "prompt_name")
+        keys = ("image", "image_name", "prompt")
         if not isinstance(job, dict) or not all(isinstance(job.get(key), str) for key in keys):
             return "画像とプロンプトを1つ以上登録してください"
         if not folder_paths.exists_annotated_filepath(job["image"]):
@@ -46,7 +46,7 @@ class QwenBatchInput:
         image = node_helpers.pillow(Image.open, path)
         image = node_helpers.pillow(ImageOps.exif_transpose, image).convert("RGB")
         pixels = torch.from_numpy(np.array(image).astype(np.float32) / 255.0)[None,]
-        return (pixels, job["prompt"], output_name(job["image_name"], job["prompt_name"]))
+        return (pixels, job["prompt"], output_name(job["image_name"]))
 
 
 NODE_CLASS_MAPPINGS = {"QwenBatchInput": QwenBatchInput}
