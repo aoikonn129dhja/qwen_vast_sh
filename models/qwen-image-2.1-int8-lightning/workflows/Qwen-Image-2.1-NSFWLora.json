@@ -616,12 +616,12 @@
         "Node name for S&R": "LoadImageWithFilename"
       },
       "widgets_values": [
-        "ouran_sakura626 (1).jpg",
+        "sample.jpg",
         "name_only",
         "image"
       ],
       "widgets_values_named": {
-        "image": "ouran_sakura626 (1).jpg",
+        "image": "sample.jpg",
         "filename_mode": "name_only",
         "upload": "image"
       }

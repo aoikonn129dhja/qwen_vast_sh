@@ -8,7 +8,8 @@
   ],
   "custom_nodes": [],
   "workflows": [
-    "Qwen-Image-2.1-INT8-Lightning-4steps-1input.json"
+    "Qwen-Image-2.1-INT8-Lightning-4steps-1input.json",
+    "Qwen-Image-2.1-NSFWLora-一括生成.json"
   ],
   "gpu_policy": {
     "reserve_mb": 20480

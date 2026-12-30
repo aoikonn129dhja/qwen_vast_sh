@@ -263,6 +263,19 @@ class OutputDirectoryTests(unittest.TestCase):
         self.assertEqual(fields["model"], "model.safetensors")
         self.assertEqual(fields["steps"], 4)
 
+    def test_batch_input_workflow_fields(self):
+        workflow = {
+            "481": {"class_type": "KSampler", "inputs": {"positive": ["484", 0], "steps": 20}},
+            "484": {"class_type": "TextEncodeQwenImage21", "inputs": {"prompt": ["518", 1]}},
+            "518": {"class_type": "QwenBatchInput", "inputs": {"job": {
+                "image": "qwen_batch/photo.png", "image_name": "photo.png",
+                "prompt": "edit", "prompt_name": "A"}}},
+        }
+        fields = sync.workflow_fields(workflow)
+        self.assertEqual(fields["positive_prompt"], "edit")
+        self.assertEqual(fields["image_1"], "qwen_batch/photo.png")
+        self.assertEqual(fields["steps"], 20)
+
     def test_qwen_v23_workflow_fields(self):
         workflow = {
             "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "v23.safetensors"}},

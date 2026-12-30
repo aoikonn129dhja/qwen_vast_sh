@@ -54,6 +54,7 @@ log "既存 Lightning workflow を保持: $WORKFLOW_PATH"
 # Dedicated pose-transfer path. Does not load the 4-step Lightning LoRA.
 bash "$MODEL_DIR/setup_vnccs.sh"
 bash "$MODEL_DIR/setup_vnccs_gui.sh"
+bash "$MODEL_DIR/setup_batch_input.sh" --no-restart
 RUNTIME_PORT="$(runtime_port "$MODEL_DIR/runtime.json")"
 # Newly installed custom nodes are loaded only when ComfyUI starts. Restart the
 # managed backend after installation, but never interrupt queued or running work.

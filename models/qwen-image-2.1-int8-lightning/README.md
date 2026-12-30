@@ -23,6 +23,19 @@ bash /workspace/qwen_vast_sh/models/qwen-image-2.1-int8-lightning/setup.sh
 - 以前のセットアップにGUIノードだけを追加する場合は `setup_vnccs_gui.sh` を実行し、キューが空のときにQwen Image 2.1のバックエンドを再起動する。
 - `torch.jit.load` がないPyTorch（2.16.0+cu132で確認）でも画像Importが動くよう、`setup_vnccs_gui.sh` がVNCCSのSAM 3D Bodyへ互換パッチを当てる。セットアップを再実行してもパッチは維持される。
 
+## 複数画像 x 複数プロンプトの一括生成
+
+[一括生成ワークフロー](workflows/Qwen-Image-2.1-NSFWLora-一括生成.json)は、`Qwen-Image-2.1-NSFWLora.json` の画像入力を自作ノード「一括生成の入力」に置き換えたもの。
+
+- 「画像を選択（複数可）」で複数の画像を選び、表にプロンプトを入れて「実行」を1回押す。画像10枚とプロンプト3件なら30件がキューに入る。
+- 1件ずつ独立したジョブになるため、1件が失敗しても残りは続く。保存名は `元の名前_プロンプト名_00001_.png`。
+- 画像は `input/qwen_batch/` に保存される。シードはKSamplerの設定に従い、初期状態では全件同じ。
+- セットアップ済みの環境へ追加する場合は、キューが空のときに次を実行する。モデルの再取得は行わず、Qwen Image 2.1のComfyUIだけを再起動する。
+
+```bash
+bash /workspace/qwen_vast_sh/models/qwen-image-2.1-int8-lightning/setup_batch_input.sh
+```
+
 ## 実行（Vast.ai / SaladCloud内）
 
 ```bash

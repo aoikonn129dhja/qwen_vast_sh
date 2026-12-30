@@ -166,6 +166,10 @@ def workflow_fields(workflow: object) -> dict:
     image_inputs = node_by_type("LoadImageWithFilename", "LoadImage")
     if image_inputs:
         fields["image_1"] = scalar(image_inputs.get("image"))
+    batch_job = node_by_type("QwenBatchInput").get("job")
+    if isinstance(batch_job, dict):
+        fields["positive_prompt"] = scalar(batch_job.get("prompt"))
+        fields["image_1"] = scalar(batch_job.get("image"))
     save_inputs = node_by_type("SaveImage", "SaveImageAdvanced")
     if save_inputs and "filename_prefix" in save_inputs:
         fields["filename_prefix"] = scalar(save_inputs["filename_prefix"])
