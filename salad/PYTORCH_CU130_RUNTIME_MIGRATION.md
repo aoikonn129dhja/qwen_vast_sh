@@ -1,5 +1,7 @@
 # Salad Qwen Image Edit 2511: PyTorch公式CUDA 13.0 runtimeへの統合記録
 
+> 過去の記録。ここで扱うモデル別イメージ（`salad/models/`）とそのテストは削除済みで、現在は共通イメージ `salad/Dockerfile` を使う。記載のパスとコマンドは現在のリポジトリでは使えない。
+
 ## 1. 文書の目的
 
 この文書は、SaladCloud向け`qwen-image-edit-2511`イメージで重複していたCUDA/PyTorch実行環境を、PyTorch公式CUDA 13.0 runtimeへ統合した手順と判断根拠を記録する。

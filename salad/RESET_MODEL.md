@@ -4,13 +4,13 @@
 
 ```bash
 bash /opt/salad/select_model.sh qwen-rapid-aio-nsfw-v23
-bash /opt/salad/select_model.sh qwen3-vl-8b-instruct
+bash /opt/salad/select_model.sh qwen-image-edit-2511
 ```
 
 対象モデルの登録だけを解除する場合はモデル名を指定する。実行中または待機中のジョブがある場合は拒否される。
 
 ```bash
-bash /opt/salad/reset_model.sh qwen3-vl-8b-instruct
+bash /opt/salad/reset_model.sh qwen-image-edit-2511
 ```
 
 リセットは対象モデルの管理対象プロセスを停止し、登録を解除する。モデルファイル、ComfyUIデータ、専用Python環境、専用インスタンスは保持する。引数なしの一括削除はできない。
