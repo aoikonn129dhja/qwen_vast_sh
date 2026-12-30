@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../custom_nodes/ComfyUI-QwenBatchInput/web/batch_jobs.js", import.meta.url));
-const { attachJobValue, buildJobs, createProgress, installBatchQueue } =
+const { attachJobValue, buildJobs, createProgress, droppedImages, hasFiles, installBatchQueue } =
     await import(`data:text/javascript;base64,${source.toString("base64")}`);
 
 const state = (images, rows) => ({
@@ -163,4 +163,15 @@ test("the total is set at the start of submission", async () => {
     const running = app.queuePrompt(0, 1);
     assert.equal(progress.value.total, 20);
     await running;
+});
+
+test("every dropped image is taken and other files are ignored", () => {
+    const file = (name, type) => ({ name, type });
+    const event = { dataTransfer: { types: ["Files"], files: [
+        file("a.png", "image/png"), file("b.json", "application/json"), file("c.jpg", "image/jpeg"), file("folder", ""),
+    ] } };
+    assert.equal(hasFiles(event), true);
+    assert.deepEqual(droppedImages(event).map(({ name }) => name), ["a.png", "c.jpg"]);
+    assert.equal(hasFiles({ dataTransfer: { types: ["text/plain"], files: [] } }), false);
+    assert.equal(hasFiles({}), false);
 });

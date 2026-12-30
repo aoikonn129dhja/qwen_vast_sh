@@ -17,6 +17,15 @@ export function buildJobs({ images, prompts }) {
     };
 }
 
+export function hasFiles(event) {
+    return [...(event.dataTransfer?.types ?? [])].includes("Files");
+}
+
+// dataTransferはイベント処理が終わると空になるため、awaitより前に呼ぶこと。
+export function droppedImages(event) {
+    return [...event.dataTransfer.files].filter((file) => file.type.startsWith("image/"));
+}
+
 // 一括生成の進捗を数える。通知の回数ではなくサーバーのキューと履歴から求めるので、
 // 接続が途切れて通知を取りこぼしても、次の更新で正しい件数に戻る。
 // getQueue: キューに残っているIDの配列 / getResult: 履歴の結果（履歴に無ければnull）

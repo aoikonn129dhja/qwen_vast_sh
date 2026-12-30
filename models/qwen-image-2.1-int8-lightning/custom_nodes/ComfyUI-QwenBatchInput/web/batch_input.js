@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { attachJobValue, buildJobs, createProgress, installBatchQueue } from "./batch_jobs.js";
+import { attachJobValue, buildJobs, createProgress, droppedImages, hasFiles, installBatchQueue } from "./batch_jobs.js";
 
 const NODE_TYPE = "QwenBatchInput";
 const UPLOAD_FOLDER = "qwen_batch";
@@ -17,6 +17,9 @@ const CSS = `
 .qwen-batch-bar { display:flex; gap:8px; align-items:center; }
 .qwen-batch-images { display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:6px;
   max-height:260px; overflow:auto; flex-shrink:0; }
+.qwen-batch.dropping { outline:3px dashed #4a9eff; outline-offset:-3px; }
+.qwen-batch-hint { grid-column:1/-1; padding:28px 8px; text-align:center; opacity:.75;
+  border:1px dashed var(--border-color,#4e4e4e); border-radius:4px; }
 .qwen-batch-image { position:relative; min-width:0; }
 .qwen-batch-image img { display:block; width:100%; height:96px; object-fit:contain; }
 .qwen-batch-image span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
@@ -134,10 +137,18 @@ function createWidget(node, inputName) {
     const status = element("span");
     const picker = element("input", { type: "file", accept: "image/*", multiple: true });
     picker.style.display = "none";
-    picker.onchange = async () => {
+    picker.onchange = () => {
         const files = [...picker.files];
         picker.value = "";
-        if (!files.length || widget.uploading) return;
+        addFiles(files);
+    };
+
+    async function addFiles(files) {
+        if (!files.length) return;
+        if (widget.uploading) {
+            notify("前の画像のアップロードが終わってから追加してください");
+            return;
+        }
         widget.uploading = true;
         const failed = [];
         for (const [index, file] of files.entries()) {
@@ -153,6 +164,38 @@ function createWidget(node, inputName) {
         status.textContent = "";
         render();
         if (failed.length) notify(`アップロードできませんでした: ${failed.join(", ")}`);
+    }
+
+    function dropFiles(event) {
+        const files = droppedImages(event);
+        if (files.length) addFiles(files);
+        else notify("画像ファイルをドロップしてください");
+    }
+
+    // ComfyUI本体は落とされた画像をワークフローとして開くため、ここで処理済みにする。
+    root.addEventListener("dragover", (event) => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = "copy";
+        root.classList.add("dropping");
+    });
+    root.addEventListener("dragleave", (event) => {
+        if (!root.contains(event.relatedTarget)) root.classList.remove("dropping");
+    });
+    root.addEventListener("drop", (event) => {
+        root.classList.remove("dropping");
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        dropFiles(event);
+    });
+    // タイトルや枠など、入力欄の外側に落とされた場合はComfyUI本体から呼ばれる。
+    node.onDragOver = hasFiles;
+    node.onDragDrop = (event) => {
+        if (!hasFiles(event)) return false;
+        dropFiles(event);
+        return true;
     };
 
     function updateTotal() {
@@ -164,7 +207,7 @@ function createWidget(node, inputName) {
 
     function renderImage(image, index) {
         return element("div", { className: "qwen-batch-image", title: image.name }, [
-            element("img", { src: imageUrl(image.file), alt: "", loading: "lazy" }),
+            element("img", { src: imageUrl(image.file), alt: "", loading: "lazy", draggable: false }),
             element("span", { textContent: image.name }),
             element("button", {
                 type: "button", textContent: "×", title: "この画像を外す",
@@ -209,7 +252,9 @@ function createWidget(node, inputName) {
                 }),
                 status,
             ]),
-            element("div", { className: "qwen-batch-images" }, images.map(renderImage)),
+            element("div", { className: "qwen-batch-images" }, images.length ? images.map(renderImage) : [
+                element("div", { className: "qwen-batch-hint", textContent: "ここに画像をドラッグ＆ドロップ（複数可）" }),
+            ]),
             element("div", { className: "qwen-batch-row" },
                 ["有効", "プロンプト", ""].map((textContent) => element("span", { textContent }))),
             ...prompts.map(renderRow),
