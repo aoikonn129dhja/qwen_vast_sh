@@ -1,4 +1,5 @@
-"""実行: uv run --with numpy --with pillow python tests/test_batch_input.py"""
+"""実行: uv run --no-project --with numpy --with pillow --with aiohttp python tests/test_batch_input.py"""
+import asyncio
 import importlib.util
 import json
 import os
@@ -18,7 +19,11 @@ sys.modules["torch"] = types.SimpleNamespace(from_numpy=lambda array: array)
 sys.modules["node_helpers"] = types.SimpleNamespace(pillow=lambda function, arg: function(arg))
 sys.modules["folder_paths"] = types.SimpleNamespace(
     get_annotated_filepath=lambda name: os.path.join(INPUT.name, name),
-    exists_annotated_filepath=lambda name: os.path.exists(os.path.join(INPUT.name, name)))
+    exists_annotated_filepath=lambda name: os.path.exists(os.path.join(INPUT.name, name)),
+    get_temp_directory=lambda: INPUT.name)
+sys.modules["nodes"] = types.SimpleNamespace(NODE_CLASS_MAPPINGS={})
+sys.modules["server"] = types.SimpleNamespace(PromptServer=types.SimpleNamespace(
+    instance=types.SimpleNamespace(routes=types.SimpleNamespace(post=lambda path: lambda function: function))))
 spec = importlib.util.spec_from_file_location(
     "batch_input", MODEL_DIR / "custom_nodes/ComfyUI-QwenBatchInput/__init__.py")
 batch = importlib.util.module_from_spec(spec)
@@ -29,11 +34,11 @@ def job(**changes):
     return {"image": "a.png", "image_name": "photo 01.png", "prompt": "edit", **changes}
 
 
-class NodeTests(unittest.TestCase):
-    @classmethod
-    def tearDownClass(cls):
-        INPUT.cleanup()
+def tearDownModule():
+    INPUT.cleanup()
 
+
+class NodeTests(unittest.TestCase):
     def test_load_returns_image_prompt_and_name(self):
         Image.new("RGBA", (6, 4), (255, 0, 0, 128)).save(os.path.join(INPUT.name, "a.png"))
         self.assertIs(batch.QwenBatchInput.VALIDATE_INPUTS(job()), True)
@@ -54,6 +59,47 @@ class NodeTests(unittest.TestCase):
     def test_output_name_is_safe_for_save_image(self):
         self.assertEqual(batch.output_name("a.b/y%z.png"), "a.b_y_z")
         self.assertEqual(batch.output_name("sample (1).jpg"), "sample (1)")
+
+
+class PoseTests(unittest.TestCase):
+    def setUp(self):
+        class Studio:
+            def generate(self, pose_data="{}", camera_prompt="", unique_id=None):
+                return json.loads(pose_data), unique_id
+
+        self.studio = Studio
+        batch.nodes.NODE_CLASS_MAPPINGS["VNCCS_PoseStudio"] = Studio
+
+    def receive(self, content):
+        path = os.path.join(INPUT.name, "vnccs_debug_12_508_abc.json")
+        Path(path).write_text(json.dumps(content), encoding="utf-8")
+
+        async def body():
+            return {"node_id": "12:508", "token": "abc"}
+
+        response = asyncio.run(batch.receive_pose(types.SimpleNamespace(json=body)))
+        self.assertFalse(os.path.exists(path))
+        return response.status, json.loads(response.text)
+
+    def test_each_job_uses_the_pose_saved_at_submission(self):
+        ids = []
+        for image in ("first", "second"):
+            status, result = self.receive({"captured_images": [image], "node_id": "x", "sync_token": image})
+            self.assertEqual(status, 200)
+            ids.append(result["id"])
+        for pose_id, image in zip(ids, ("first", "second")):
+            text = json.dumps({"captured_images": ["other tab"], batch.POSE_KEY: pose_id})
+            data, unique_id = self.studio().generate(pose_data=text, unique_id="508")
+            self.assertEqual((data, unique_id), ({"captured_images": [image]}, None))
+        data, unique_id = self.studio().generate(pose_data='{"a": 1}', unique_id="508")
+        self.assertEqual((data, unique_id), ({"a": 1}, "508"))
+        with self.assertRaisesRegex(RuntimeError, "もう一度"):
+            self.studio().generate(pose_data=json.dumps({batch.POSE_KEY: "0" * 64}))
+        with self.assertRaises(ValueError):
+            self.studio().generate(pose_data=json.dumps({batch.POSE_KEY: "../secret"}))
+
+    def test_browser_errors_are_returned(self):
+        self.assertEqual(self.receive({"sync_error": "not ready"}), (500, {"error": "not ready"}))
 
 
 class WorkflowTests(unittest.TestCase):

@@ -1,7 +1,8 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import {
-    attachJobValue, buildJobs, createProgress, droppedImages, hasFiles, installBatchQueue, pastedImages,
+    attachJobValue, buildJobs, createPoseFreezer, createProgress, droppedImages, hasFiles, installBatchQueue,
+    pastedImages,
 } from "./batch_jobs.js";
 
 const NODE_TYPE = "QwenBatchInput";
@@ -40,8 +41,8 @@ function element(tag, properties = {}, children = []) {
     return node;
 }
 
-function notify(message) {
-    app.extensionManager.toast.add({ severity: "error", summary: "一括生成", detail: message, life: 6000 });
+function notify(message, severity = "error") {
+    app.extensionManager.toast.add({ severity, summary: "一括生成", detail: message, life: 6000 });
 }
 
 function imageUrl(file) {
@@ -93,14 +94,34 @@ function renderProgress(view) {
     );
 }
 
+// ポーズスタジオ自身の処理に画像を作らせ、サーバーに届くのを待つ。
+const poses = createPoseFreezer(async (nodeId) => {
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
+    api.dispatchEvent(new CustomEvent("vnccs_req_pose_sync", {
+        detail: { node_id: nodeId, camera_prompt: "", sync_token: token },
+    }));
+    const response = await api.fetchApi("/qwen_batch/pose", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ node_id: nodeId, token }),
+    });
+    if (response.status === 404 || response.status === 405) {
+        throw new Error("一括生成ノードの更新を反映するには、ComfyUIサーバーの再起動が必要です");
+    }
+    const result = await response.json();
+    if (!response.ok) throw new Error(`ポーズ画像を保存できませんでした: ${result.error}`);
+    return result.id;
+});
+
 function trackPrompts() {
     const original = api.queuePrompt;
     api.queuePrompt = async function (number, data, ...rest) {
+        await poses.freeze(data.output);
         const response = await original.call(api, number, data, ...rest);
         const isBatch = Object.values(data.output).some((node) => node.class_type === NODE_TYPE);
         if (isBatch && response.prompt_id) progress.add(response.prompt_id);
         return response;
     };
+    api.addEventListener("promptQueueing", () => poses.reset());
     api.addEventListener("status", () => progress.refresh());
     api.addEventListener("reconnected", () => progress.refresh());
 }

@@ -4,8 +4,9 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../custom_nodes/ComfyUI-QwenBatchInput/web/batch_jobs.js", import.meta.url));
-const { attachJobValue, buildJobs, createProgress, droppedImages, hasFiles, installBatchQueue, pastedImages } =
-    await import(`data:text/javascript;base64,${source.toString("base64")}`);
+const {
+    attachJobValue, buildJobs, createPoseFreezer, createProgress, droppedImages, hasFiles, installBatchQueue, pastedImages,
+} = await import(`data:text/javascript;base64,${source.toString("base64")}`);
 
 const state = (images, rows) => ({
     images: Array.from({ length: images }, (_, i) => ({ file: `qwen_batch/${i}.png`, name: `photo${i}.png` })),
@@ -185,4 +186,85 @@ test("pasted screenshots get a unique name and copied files keep theirs", async 
     assert.deepEqual(images.map(({ name }) => name), ["paste-20260102-030405 (1).png", "sample (1).jpg"]);
     assert.equal(images[0].type, "image/png");
     assert.equal(await images[0].text(), "x");
+});
+
+// ComfyUIと同じく、投入のたびに「いま画面にあるタブ」を読む代役。
+function tabbedApp(tabs) {
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 2));
+    const widgets = Object.fromEntries(Object.entries(tabs).map(([name, value]) => {
+        const widget = { state: value };
+        attachJobValue(widget);
+        return [name, widget];
+    }));
+    const app = {
+        sent: [], processingQueue: false, current: Object.keys(tabs)[0],
+        async loadGraphData(name) {
+            await wait();
+            app.current = name;
+        },
+        async queuePrompt(number, batchCount) {
+            app.processingQueue = true;
+            for (let i = 0; i < batchCount; i++) {
+                widgets[app.current].beforeQueued();
+                await wait();
+                app.sent.push(`${app.current}:${widgets[app.current].serializeValue().image_name}`);
+            }
+            app.processingQueue = false;
+            return true;
+        },
+    };
+    const messages = [];
+    const progress = createProgress({ getQueue: async () => [], getResult: async () => null, onChange() {} });
+    installBatchQueue(app, () => [widgets[app.current]], (message) => messages.push(message), progress);
+    return { app, messages };
+}
+
+test("running three tabs in a row queues each tab once", async () => {
+    const { app } = tabbedApp({ A: state(1, [["a"]]), B: state(1, [["b"]]), C: state(1, [["c"]]) });
+    await Promise.all([
+        app.queuePrompt(0, 1), app.loadGraphData("B"), app.queuePrompt(0, 1), app.loadGraphData("C"), app.queuePrompt(0, 1),
+    ]);
+    assert.deepEqual(app.sent, ["A:photo0.png", "B:photo0.png", "C:photo0.png"]);
+});
+
+test("switching tabs during submission does not mix the remaining jobs", async () => {
+    const { app } = tabbedApp({ A: state(3, [["a"]]), B: state(2, [["b"]]) });
+    await Promise.all([app.queuePrompt(0, 1), app.loadGraphData("B"), app.queuePrompt(0, 1)]);
+    assert.deepEqual(app.sent, ["A:photo0.png", "A:photo1.png", "A:photo2.png", "B:photo0.png", "B:photo1.png"]);
+});
+
+test("a double press while a tab is opening queues it once, and a failed load does not block", async () => {
+    const { app, messages } = tabbedApp({ A: state(1, [["a"]]), B: state(1, [["b"]]) });
+    const load = app.loadGraphData("B");
+    const results = await Promise.all([app.queuePrompt(0, 1), app.queuePrompt(0, 1)]);
+    await load;
+    assert.deepEqual(results, [true, false]);
+    assert.deepEqual(app.sent, ["B:photo0.png"]);
+    assert.equal(messages.length, 1);
+
+    const broken = { async loadGraphData() { throw new Error("broken"); }, async queuePrompt() { return true; } };
+    installBatchQueue(broken, () => [], () => {}, null);
+    await assert.rejects(broken.loadGraphData(), /broken/);
+    assert.equal(await broken.queuePrompt(0, 1), true);
+});
+
+test("the pose is fixed at submission and reused within one submission", async () => {
+    const captured = [];
+    const poses = createPoseFreezer(async (id) => { captured.push(id); return `pose${captured.length}`; });
+    const studio = (data, inputs = {}) => ({ 508: {
+        class_type: "VNCCS_PoseStudio", inputs: { pose_data: JSON.stringify(data), ...inputs },
+    } });
+    const frozen = async (output) => {
+        await poses.freeze(output);
+        return JSON.parse(output[508].inputs.pose_data).qwen_batch_pose;
+    };
+    assert.equal(await frozen(studio({ pose: 1 })), "pose1");
+    assert.equal(await frozen(studio({ pose: 1 })), "pose1");
+    assert.equal(await frozen(studio({ pose: 2 })), "pose2");
+    poses.reset();
+    assert.equal(await frozen(studio({ pose: 1 })), "pose3");
+    assert.equal(await frozen(studio({ pose: 1 }, { pose_image: ["9", 0] })), undefined);
+    assert.equal(await frozen(studio({ pose: 1 }, { camera_prompt: ["9", 0] })), undefined);
+    assert.equal(await frozen(studio({ export: { editor_mode: "animation" } })), undefined);
+    assert.equal(await frozen(studio({ export: { debugMode: true } })), undefined);
 });
