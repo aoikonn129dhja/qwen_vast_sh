@@ -117,11 +117,11 @@
         "Node name for S&R": "LoadImage"
       },
       "widgets_values": [
-        "131750019_p15_master1200.jpg",
+        "null.jpg",
         "image"
       ],
       "widgets_values_named": {
-        "image": "131750019_p15_master1200.jpg",
+        "image": "null.jpg",
         "upload": "image"
       }
     },

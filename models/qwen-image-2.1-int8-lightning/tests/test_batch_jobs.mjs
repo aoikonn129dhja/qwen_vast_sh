@@ -178,11 +178,11 @@ test("every dropped image is taken and other files are ignored", () => {
 
 test("pasted screenshots get a unique name and copied files keep theirs", async () => {
     const files = [
-        new File(["x"], "image.png", { type: "image/png" }), new File(["y"], "riri41 (1).jpg", { type: "image/jpeg" }),
+        new File(["x"], "image.png", { type: "image/png" }), new File(["y"], "sample (1).jpg", { type: "image/jpeg" }),
         new File(["z"], "note.txt", { type: "text/plain" }),
     ];
     const images = pastedImages(files, new Date(2026, 0, 2, 3, 4, 5));
-    assert.deepEqual(images.map(({ name }) => name), ["paste-20260102-030405 (1).png", "riri41 (1).jpg"]);
+    assert.deepEqual(images.map(({ name }) => name), ["paste-20260102-030405 (1).png", "sample (1).jpg"]);
     assert.equal(images[0].type, "image/png");
     assert.equal(await images[0].text(), "x");
 });

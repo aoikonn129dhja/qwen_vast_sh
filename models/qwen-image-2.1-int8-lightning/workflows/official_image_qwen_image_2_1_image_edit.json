@@ -405,12 +405,12 @@
         "Node name for S&R": "LoadImageWithFilename"
       },
       "widgets_values": [
-        "Chocolat_cos767 (1).jpg",
+        "null.jpg",
         "name_only",
         "image"
       ],
       "widgets_values_named": {
-        "image": "Chocolat_cos767 (1).jpg",
+        "image": "null.jpg",
         "filename_mode": "name_only",
         "upload": "image"
       }

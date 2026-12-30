@@ -637,12 +637,12 @@
         "Node name for S&R": "LoadImageWithFilename"
       },
       "widgets_values": [
-        "AMU_WAY1 (4).png",
+        "null.png",
         "name_only",
         "image"
       ],
       "widgets_values_named": {
-        "image": "AMU_WAY1 (4).png",
+        "image": "null.png",
         "filename_mode": "name_only",
         "upload": "image"
       }

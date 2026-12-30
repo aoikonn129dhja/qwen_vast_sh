@@ -185,11 +185,11 @@
         "Node name for S&R": "LoadImageWithFilename"
       },
       "widgets_values": [
-        "rra_rr_r866 (1).jpg",
+        "null.jpg",
         "name_only"
       ],
       "widgets_values_named": {
-        "image": "rra_rr_r866 (1).jpg",
+        "image": "null.jpg",
         "upload": "name_only"
       }
     },

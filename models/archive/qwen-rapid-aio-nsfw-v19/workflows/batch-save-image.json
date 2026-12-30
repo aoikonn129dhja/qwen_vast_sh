@@ -232,11 +232,11 @@
         "Node name for S&R": "LoadImage"
       },
       "widgets_values": [
-        "HQunNA_a4AEYKXz.jpg",
+        "null.jpg",
         "image"
       ],
       "widgets_values_named": {
-        "image": "HQunNA_a4AEYKXz.jpg",
+        "image": "null.jpg",
         "upload": "image"
       }
     },

@@ -53,7 +53,7 @@ class NodeTests(unittest.TestCase):
 
     def test_output_name_is_safe_for_save_image(self):
         self.assertEqual(batch.output_name("a.b/y%z.png"), "a.b_y_z")
-        self.assertEqual(batch.output_name("riri41 (1).jpg"), "riri41 (1)")
+        self.assertEqual(batch.output_name("sample (1).jpg"), "sample (1)")
 
 
 class WorkflowTests(unittest.TestCase):

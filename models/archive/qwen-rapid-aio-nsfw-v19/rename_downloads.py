@@ -50,7 +50,7 @@ LOCAL_NAME_RE = re.compile(
 )
 
 # Input stems can already contain a local sequence, for example
-# "riri7 (3)". Remove that sequence before looking up the prefix.
+# "sample (3)". Remove that sequence before looking up the prefix.
 SOURCE_SEQUENCE_RE = re.compile(r"\s+\(\d+\)$")
 
 

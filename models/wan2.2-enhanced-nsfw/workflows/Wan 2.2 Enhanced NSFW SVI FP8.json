@@ -882,11 +882,11 @@
         "Node name for S&R": "LoadImageWithFilename"
       },
       "widgets_values": [
-        "riri11 (12).png",
+        "null.png",
         "image"
       ],
       "widgets_values_named": {
-        "image": "riri11 (12).png",
+        "image": "null.png",
         "upload": "image"
       }
     },

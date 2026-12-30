@@ -455,11 +455,11 @@
         "Node name for S&R": "LoadImage"
       },
       "widgets_values": [
-        "amu2 (1).jpg",
+        "null.jpg",
         "image"
       ],
       "widgets_values_named": {
-        "image": "amu2 (1).jpg",
+        "image": "null.jpg",
         "upload": "image"
       }
     },
